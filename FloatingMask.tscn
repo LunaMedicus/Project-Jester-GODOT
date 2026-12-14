@@ -1,6 +1,7 @@
-[gd_scene load_steps=5 format=3 uid="uid://c6a3slprnkswj"]
+[gd_scene format=3 uid="uid://c6a3slprnkswj"]
 
 [ext_resource type="Script" uid="uid://nclhpn33e1q1" path="res://Scripts/Enemies/FloatingMask.cs" id="1_rcudo"]
+[ext_resource type="Script" uid="uid://t6vyoiqnqvae" path="res://Scripts/Enemies/FloatingMaskVisuals.gd" id="2_vis"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_88mio"]
 albedo_color = Color(1, 1, 0, 1)
@@ -10,13 +11,14 @@ material = SubResource("StandardMaterial3D_88mio")
 
 [sub_resource type="SphereShape3D" id="SphereShape3D_unutv"]
 
-[node name="FloatingMask" type="CharacterBody3D"]
+[node name="FloatingMask" type="CharacterBody3D" unique_id=1152290416]
 collision_layer = 4
 collision_mask = 3
 script = ExtResource("1_rcudo")
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
+[node name="MeshInstance3D" type="MeshInstance3D" parent="." unique_id=2117369816]
 mesh = SubResource("SphereMesh_ayhhs")
+script = ExtResource("2_vis")
 
-[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=928776213]
 shape = SubResource("SphereShape3D_unutv")

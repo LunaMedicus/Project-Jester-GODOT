@@ -1,109 +1,228 @@
 using Godot;
 
 /// <summary>
-/// Abstract base class for all player states in the state machine.
-/// Contains common functionality shared across all states.
+/// Base class for all player states in the movement and action state machines.
+/// Supports pre-move PhysicsUpdate (input/velocity) and post-move PostMoveUpdate (collision/floor checks).
 /// </summary>
 public abstract partial class BaseState : Node
 {
-	// --- CONSTANTS ---
-	/// <summary>Character rotation interpolation speed (radians per second).</summary>
-	protected const float CharacterRotationSpeed = 10.0f;
+    protected const float CharacterRotationSpeed = 10.0f;
+    protected const float DirectionThreshold = 0.001f;
+    protected const float MaxWallNormalY = 0.3f;
 
-	/// <summary>Threshold for considering a direction as non-zero.</summary>
-	protected const float DirectionThreshold = 0.001f;
+    protected PlayerController Player { get; private set; }
 
-	/// <summary>Raycast distance for world interactions.</summary>
-	protected const float RaycastMaxDistance = 1000.0f;
+    public virtual void Init(PlayerController player)
+    {
+        Player = player;
+    }
 
-	// --- REFERENCES ---
-	/// <summary>
-	/// Reference to the player controller that owns this state.
-	/// Used to access player properties, velocity, and state transitions.
-	/// </summary>
-	protected PlayerController Player;
+    public virtual void Enter() { }
 
-	/// <summary>
-	/// Initializes the state with a reference to the player controller.
-	/// Called once during PlayerController._Ready().
-	/// </summary>
-	public virtual void Init(PlayerController player)
-	{
-	   Player = player;
-	}
+    /// <summary>Runs before MoveAndSlide(): read inputs, update timers, and set velocity.</summary>
+    public virtual void PhysicsUpdate(double delta) { }
 
-	// --- ABSTRACT METHODS (Must be implemented by child classes) ---
+    /// <summary>Runs immediately after MoveAndSlide(): inspect current-tick floor and slide collisions.</summary>
+    public virtual void PostMoveUpdate(double delta) { }
 
-	/// <summary>Called when entering this state.</summary>
-	public abstract void Enter();
+    public virtual void Exit() { }
 
-	/// <summary>Called every frame in _Process.</summary>
-	public abstract void Update(double delta);
+    /// <summary>
+    /// Returns the camera's horizontal forward unit vector derived from SpringArm's horizontal right axis,
+    /// preserving yaw even at steep pitch angles.
+    /// </summary>
+    protected Vector3 GetCameraForwardXZ()
+    {
+        if (Player.CameraRig == null)
+            return -Player.GlobalTransform.Basis.Z;
 
-	/// <summary>Called every physics frame in _PhysicsProcess.</summary>
-	public abstract void PhysicsUpdate(double delta);
+        Vector3 camRight = Player.CameraRig.MovementBasis.X;
+        camRight.Y = 0f;
+        if (camRight.LengthSquared() <= DirectionThreshold * DirectionThreshold)
+            return Vector3.Forward;
 
-	/// <summary>Called when exiting this state.</summary>
-	public abstract void Exit();
+        return Vector3.Up.Cross(camRight.Normalized());
+    }
 
-	// --- HELPER FUNCTIONS (Shared Logic) ---
+    /// <summary>
+    /// Converts 2D movement input to a camera-relative direction on the XZ plane using the unrolled SpringArm basis.
+    /// </summary>
+    protected Vector3 GetCameraRelativeDirection(Vector2 inputDir)
+    {
+        if (inputDir == Vector2.Zero || Player.CameraRig == null)
+            return Vector3.Zero;
 
-	/// <summary>
-	/// Converts 2D input direction to a camera-relative 3D direction on the XZ plane.
-	/// </summary>
-	protected Vector3 GetCameraRelativeDirection(Vector2 inputDir)
-	{
-	   if (inputDir == Vector2.Zero)
-		  return Vector3.Zero;
+        Vector3 camRight = Player.CameraRig.MovementBasis.X;
+        camRight.Y = 0f;
+        if (camRight.LengthSquared() <= DirectionThreshold * DirectionThreshold)
+            return Vector3.Zero;
 
-	   Vector3 camForward = -Player.CameraRig.GameplayCamera.GlobalTransform.Basis.Z;
-	   Vector3 camRight = Player.CameraRig.GameplayCamera.GlobalTransform.Basis.X;
+        camRight = camRight.Normalized();
+        Vector3 camForward = Vector3.Up.Cross(camRight);
 
-	   camForward.Y = 0;
-	   camForward = camForward.Normalized();
-	   camRight.Y = 0;
-	   camRight = camRight.Normalized();
+        Vector3 combined = (camForward * -inputDir.Y) + (camRight * inputDir.X);
+        return combined.LengthSquared() > 0f ? combined.Normalized() : Vector3.Zero;
+    }
 
-	   return (camForward * -inputDir.Y + camRight * inputDir.X).Normalized();
-	}
+    /// <summary>
+    /// Acceleration-based air control that preserves excess momentum from dashes, dives, and wall jumps.
+    /// </summary>
+    protected void ApplyAirMovement(Vector3 direction, double delta)
+    {
+        if (direction == Vector3.Zero) return;
 
-	/// <summary>
-	/// Applies air movement with reduced control.
-	/// </summary>
-	protected void ApplyAirMovement(Vector3 direction)
-	{
-	   Player.Velocity = new Vector3(
-		 direction.X * Player.RunSpeed * Player.AirSpeedMultiplier,
-		 Player.Velocity.Y,
-		 direction.Z * Player.RunSpeed * Player.AirSpeedMultiplier
-	   );
-	}
+        float dt = (float)delta;
+        float maxAirControlSpeed = Player.RunSpeed * Player.AirSpeedMultiplier;
+        Vector2 currentHoriz = new(Player.Velocity.X, Player.Velocity.Z);
+        float currentSpeed = currentHoriz.Length();
 
-	/// <summary>
-	/// Clamps horizontal velocity to MaxSpeed.
-	/// </summary>
-	protected void ClampHorizontalSpeed()
-	{
-	   Vector3 horizontalVel = new Vector3(Player.Velocity.X, 0, Player.Velocity.Z);
+        if (currentSpeed > maxAirControlSpeed)
+        {
+            Vector2 desired = new Vector2(direction.X, direction.Z) * currentSpeed;
+            Vector2 steered = currentHoriz.MoveToward(desired, Player.AirAcceleration * dt);
+            if (steered.LengthSquared() > currentSpeed * currentSpeed)
+            {
+                steered = steered.Normalized() * currentSpeed;
+            }
+            Player.Velocity = new Vector3(steered.X, Player.Velocity.Y, steered.Y);
+        }
+        else
+        {
+            Vector2 target = new Vector2(direction.X, direction.Z) * maxAirControlSpeed;
+            Vector2 next = currentHoriz.MoveToward(target, Player.AirAcceleration * dt);
+            Player.Velocity = new Vector3(next.X, Player.Velocity.Y, next.Y);
+        }
+    }
 
-	   if (horizontalVel.Length() > Player.MaxSpeed)
-	   {
-		 horizontalVel = horizontalVel.Normalized() * Player.MaxSpeed;
-		 Player.Velocity = new Vector3(horizontalVel.X, Player.Velocity.Y, horizontalVel.Z);
-	   }
-	}
+    protected void ApplyGravity(double delta)
+    {
+        Player.Velocity = new Vector3(
+            Player.Velocity.X,
+            Player.Velocity.Y - Player.Gravity * (float)delta,
+            Player.Velocity.Z
+        );
+    }
 
-	/// <summary>
-	/// Smoothly rotates the character root to face a world-space direction on the XZ plane.
-	/// </summary>
-	protected void RotateCharacter(Vector3 direction, double delta)
-	{
-	   if (direction == Vector3.Zero)
-		  return;
+    protected void ClampHorizontalSpeed()
+    {
+        Vector2 horiz = new(Player.Velocity.X, Player.Velocity.Z);
+        if (horiz.LengthSquared() > Player.MaxSpeed * Player.MaxSpeed)
+        {
+            horiz = horiz.Normalized() * Player.MaxSpeed;
+            Player.Velocity = new Vector3(horiz.X, Player.Velocity.Y, horiz.Y);
+        }
+    }
 
-	   float targetAngle = Mathf.Atan2(direction.X, direction.Z);
-	   Vector3 rotation = Player.Rotation;
-	   rotation.Y = Mathf.LerpAngle(rotation.Y, targetAngle, CharacterRotationSpeed * (float)delta);
-	   Player.Rotation = rotation;
-	}
+    /// <summary>
+    /// Smoothly rotates the player root (-Z forward convention) to face a world-space XZ direction.
+    /// </summary>
+    protected void RotateCharacter(Vector3 direction, double delta)
+    {
+        if (direction.LengthSquared() <= DirectionThreshold * DirectionThreshold)
+            return;
+
+        float targetAngle = Mathf.Atan2(-direction.X, -direction.Z);
+        Vector3 rotation = Player.Rotation;
+        rotation.Y = Mathf.LerpAngle(rotation.Y, targetAngle, Mathf.Min(1f, CharacterRotationSpeed * (float)delta));
+        Player.Rotation = rotation;
+    }
+
+    protected bool TryClimbPole()
+    {
+        if (Player.PoleGrabCooldown > 0f)
+            return false;
+
+        ShapeCast3D poleCheck = Player.PoleCheck;
+        if (poleCheck == null)
+            return false;
+
+        poleCheck.ForceShapecastUpdate();
+        if (poleCheck.IsColliding() && Input.IsActionPressed(InputActions.MoveForward))
+        {
+            Player.DebugLog("[Base] Climb pole");
+            Player.ChangeMoveState(Player.StatePoleClimb);
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Checks whether both ledge sensors indicate a valid, near-vertical ledge in front of the player.
+    /// </summary>
+    protected bool TryCheckLedge(out Vector3 wallNormal)
+    {
+        wallNormal = Vector3.Zero;
+        RayCast3D topRay = Player.LedgeTopRay;
+        if (topRay == null)
+            return false;
+
+        if (!TryGetValidWallNormal(Player.LedgeWallRay, out wallNormal))
+            return false;
+
+        topRay.ForceRaycastUpdate();
+        return !topRay.IsColliding();
+    }
+
+    protected bool TryGrabLedge()
+    {
+        if (Player.LedgeGrabCooldown > 0f || Player.Velocity.Y >= 0f)
+            return false;
+
+        if (!TryCheckLedge(out Vector3 wallNormal))
+            return false;
+
+        Player.WallNormal = wallNormal;
+        Player.DebugLog("[Base] Grab ledge");
+        Player.ChangeMoveState(Player.StateLedgeGrab);
+        return true;
+    }
+
+    /// <summary>
+    /// Force-updates a wall RayCast3D and outputs its hit normal if it hits a near-vertical wall.
+    /// </summary>
+    protected static bool TryGetValidWallNormal(RayCast3D ray, out Vector3 normal)
+    {
+        normal = Vector3.Zero;
+        if (ray == null)
+            return false;
+
+        ray.ForceRaycastUpdate();
+        if (!ray.IsColliding())
+            return false;
+
+        normal = ray.GetCollisionNormal();
+        return Mathf.Abs(normal.Y) < MaxWallNormalY;
+    }
+
+    protected bool TryStartWallRun()
+    {
+        if (Player.WallRunCooldown > 0f || Player.IsOnFloor())
+            return false;
+
+        if (TryGetValidWallNormal(Player.RightWall, out Vector3 rightNormal))
+        {
+            Player.WallNormal = rightNormal;
+            Player.ChangeMoveState(Player.StateWallRun);
+            return true;
+        }
+
+        if (TryGetValidWallNormal(Player.LeftWall, out Vector3 leftNormal))
+        {
+            Player.WallNormal = leftNormal;
+            Player.ChangeMoveState(Player.StateWallRun);
+            return true;
+        }
+
+        return false;
+    }
+
+    protected void TransitionToGroundedState()
+    {
+        Player.CanUseCoyoteTime = false;
+        if (Player.GetMoveInput() == Vector2.Zero)
+            Player.ChangeMoveState(Player.StateIdle);
+        else
+            Player.ChangeMoveState(Player.StateWalk);
+    }
 }

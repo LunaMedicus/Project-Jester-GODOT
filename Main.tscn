@@ -2,6 +2,8 @@
 
 [ext_resource type="PackedScene" uid="uid://c76u62xtc5gea" path="res://player.tscn" id="1_glv2v"]
 [ext_resource type="PackedScene" uid="uid://c6a3slprnkswj" path="res://FloatingMask.tscn" id="2_uu6xs"]
+[ext_resource type="Script" uid="uid://ry4k1y0fyeke" path="res://Scripts/Level/ProjectileContainer.gd" id="3_proj"]
+[ext_resource type="Script" uid="uid://chb0dk4u0keag" path="res://Scripts/UI/GameplayHud.gd" id="4_hud"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_uu6xs"]
 size = Vector3(20, 1, 20)
@@ -86,19 +88,6 @@ shadow_enabled = true
 
 [node name="Player" parent="." unique_id=1350625586 instance=ExtResource("1_glv2v")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6989336, 1.5379684, 1.1073625)
-RunSpeed = 10.0
-JumpVelocity = 10.0
-Gravity = 10.0
-MaxSpeed = 35.0
-AirSpeedMultiplier = 0.5
-WallRunGravity = 6.0
-WallJumpForce = 2.0
-WallRunSpeed = 20.0
-WallJumpInputInfluence = 3.0
-DiveForwardSpeed = 20.0
-DiveRollSpeed = 15.0
-DiveRollDuration = 0.25
-RollControlStrength = 100.0
 
 [node name="FloatingMask" parent="." unique_id=1922551037 instance=ExtResource("2_uu6xs")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.192696, 1.8265381, -61.972588)
@@ -108,7 +97,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.9567623, 2.8967853, -55.912
 
 [node name="Pole" type="StaticBody3D" parent="." unique_id=1141295170]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4765396, -6.077014)
-collision_layer = 9
+collision_layer = 8
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="Pole" unique_id=1970383432]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 4, 0)
@@ -126,3 +115,9 @@ shape = SubResource("BoxShape3D_r0du0")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D" unique_id=1273737900]
 mesh = SubResource("BoxMesh_cm0pq")
+
+[node name="Projectiles" type="Node3D" parent="." unique_id=1900000001]
+script = ExtResource("3_proj")
+
+[node name="GameplayHud" type="CanvasLayer" parent="." unique_id=1900000002]
+script = ExtResource("4_hud")

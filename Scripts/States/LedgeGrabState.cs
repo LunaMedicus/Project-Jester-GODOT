@@ -1,89 +1,84 @@
 using Godot;
 
+/// <summary>
+/// Ledge hang state using Godot's -Z forward convention.
+/// Aligns player facing into the wall on enter and applies exit cooldown across all valid exits.
+/// </summary>
 public partial class LedgeGrabState : BaseState
 {
-    // --- CONSTANTS ---
-    private const float LedgeHoldStickiness = 0.5f;  // Small upward force to maintain grip
-    private const float ClimbUpForce = 1.5f;          // Multiplier for climb up direction
+    private const float ClimbUpForce = 1.5f;
+    private const float MinClimbUpSpeed = 8.0f;
+    private const float LedgeExitCooldown = 0.25f;
 
-    // --- CACHED VALUES ---
-    private readonly Vector3 _stickynessVelocity = new Vector3(0, LedgeHoldStickiness, 0);
+    private bool _enteredSuccessfully;
 
     public override void Enter()
     {
-        Player.Velocity = Vector3.Zero; 
-    }
+        Player.DebugLog("[LedgeGrab] Enter");
+        _enteredSuccessfully = false;
 
-    public override void PhysicsUpdate(double delta)
-    {
-        // Recheck if still valid ledge grab
-        if (!IsValidLedgeGrab())
+        if (!TryCheckLedge(out Vector3 wallNormal))
         {
-            GD.Print("Ledge grab invalid - exiting to air");
             Player.ChangeMoveState(Player.StateAir);
             return;
         }
 
-        GD.Print("Ledge grab active - position: ", Player.GlobalPosition);
+        _enteredSuccessfully = true;
+        Player.WallNormal = wallNormal;
+        Player.CanUseCoyoteTime = false;
+        Player.Velocity = Vector3.Zero;
 
-        // Keep velocity at zero with slight upward force to maintain grip
-        Player.Velocity = _stickynessVelocity;
-
-        // 1. Climb Up
-        if (Input.IsActionJustPressed("ui_up"))
+        Vector3 intoWall = new(-wallNormal.X, 0f, -wallNormal.Z);
+        if (intoWall.LengthSquared() > DirectionThreshold * DirectionThreshold)
         {
-            GD.Print("Ledge climb up input");
+            Vector3 rot = Player.Rotation;
+            rot.Y = Mathf.Atan2(-intoWall.X, -intoWall.Z);
+            Player.Rotation = rot;
+        }
+    }
+
+    public override void PhysicsUpdate(double delta)
+    {
+        if (!TryCheckLedge(out _))
+        {
+            Player.ChangeMoveState(Player.StateAir);
+            return;
+        }
+
+        Player.Velocity = Vector3.Zero;
+
+        // 1. Climb Up (-Z is forward onto the ledge)
+        if (Input.IsActionPressed(InputActions.MoveForward))
+        {
+            Player.ConsumeJumpBuffer();
             Vector3 climbDir = -Player.GlobalTransform.Basis.Z + (Vector3.Up * ClimbUpForce);
-            Player.Velocity = climbDir.Normalized() * Player.JumpVelocity;
+            Player.Velocity = climbDir.Normalized() * Mathf.Max(Player.JumpVelocity, MinClimbUpSpeed);
             Player.ChangeMoveState(Player.StateAir);
             return;
         }
 
         // 2. Drop Down
-        if (Input.IsActionJustPressed("ui_down"))
+        if (Input.IsActionPressed(InputActions.MoveBack))
         {
-            GD.Print("Ledge drop down input");
+            Player.ConsumeJumpBuffer();
             Player.ChangeMoveState(Player.StateAir);
             return;
         }
-        
-        // 3. Jump Back
-        if (Input.IsActionJustPressed("ui_accept"))
+
+        // 3. Jump Back (+Z is backward away from the wall)
+        if (Player.ConsumeJumpBuffer())
         {
-            GD.Print("Ledge jump back input");
             Vector3 jumpDir = Player.GlobalTransform.Basis.Z + Vector3.Up;
             Player.Velocity = jumpDir.Normalized() * Player.JumpVelocity;
             Player.ChangeMoveState(Player.StateAir);
-            return;
         }
-    }
-
-    /// <summary>Checks if player is still in valid ledge grab position.</summary>
-    private bool IsValidLedgeGrab()
-    {
-        RayCast3D wallRay = Player.GetLedgeWallRay();
-        RayCast3D topRay = Player.GetLedgeTopRay();
-
-        if (wallRay == null || topRay == null)
-        {
-            GD.Print("Ledge rays are null");
-            return false;
-        }
-
-        bool wallColliding = wallRay.IsColliding();
-        bool topNotColliding = !topRay.IsColliding();
-        
-        GD.Print("Ledge check - Wall: ", wallColliding, " | Top clear: ", topNotColliding);
-
-        // Still valid if: wall present and no collision above ledge
-        return wallColliding && topNotColliding;
-    }
-
-    public override void Update(double delta)
-    {
     }
 
     public override void Exit()
     {
+        if (_enteredSuccessfully)
+        {
+            Player.LedgeGrabCooldown = Mathf.Max(Player.LedgeGrabCooldown, LedgeExitCooldown);
+        }
     }
 }

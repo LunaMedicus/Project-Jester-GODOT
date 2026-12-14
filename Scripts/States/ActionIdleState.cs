@@ -1,28 +1,18 @@
-using Godot;
-
+/// <summary>
+/// Upper-body idle action state waiting for buffered attack input.
+/// </summary>
 public partial class ActionIdleState : BaseState
 {
     public override void Enter()
     {
-        GD.Print("[ActionIdle] Enter");
-        // Hands are ready
+        Player.DebugLog("[ActionIdle] Enter");
     }
 
     public override void PhysicsUpdate(double delta)
     {
-        // Listen for Attack Input
-        if (Input.IsActionJustPressed("attack"))
+        if (Player.ConsumeAttackBuffer() && Player.CardScene != null)
         {
-            // Switch the ACTION state, not the movement state
             Player.ChangeActionState(Player.StateAttack);
         }
-    }
-
-    public override void Update(double delta)
-    {
-    }
-
-    public override void Exit()
-    {
     }
 }

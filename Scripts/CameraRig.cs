@@ -2,162 +2,147 @@ using Godot;
 
 /// <summary>
 /// Third-person camera controller with mouse/gamepad support.
-/// Features smooth following, vertical clamping, and wall-run tilt.
-/// 
+/// Features physics-synced following, clamped pitch/zoom, and wall-run tilt.
+///
 /// Node Structure:
 /// - CameraRig (this script, follows player)
-///   - SpringArm3D (handles rotation and collision avoidance)
-///     - Camera3D (the actual camera, can tilt for effects)
+///   - SpringArm3D (handles rotation, zoom, and collision avoidance; unrolled)
+///     - Camera3D (the actual camera; applies roll tilt for wall-run feedback)
 /// </summary>
 public partial class CameraRig : Node3D
 {
     #region References
-    /// <summary>The player node to follow (usually CharacterBody3D root).</summary>
     [Export] public Node3D PlayerTarget;
-    
-    /// <summary>SpringArm for camera collision and rotation.</summary>
     [Export] public SpringArm3D SpringArm;
-    
-    /// <summary>The actual camera (used for projection and tilt effects).</summary>
     [Export] public Camera3D GameplayCamera;
     #endregion
 
     #region Settings
-    /// <summary>Mouse look sensitivity (radians per pixel moved).</summary>
     [Export] public float MouseSensitivity = 0.003f;
-    
-    /// <summary>Controller/gamepad look sensitivity.</summary>
     [Export] public float ControllerSensitivity = 3.0f;
-    
-    /// <summary>Speed of camera tilt interpolation (for wall running).</summary>
     [Export] public float TiltSpeed = 5.0f;
 
-    /// <summary>Minimum vertical camera angle in degrees (-90 degrees).</summary>
-    [Export(PropertyHint.Range, "-90,0,0.1")] public float minVerticalAngle = -90; // -90 degrees 
-    
-    /// <summary>Maximum vertical camera angle in degrees (45 degrees).</summary>
-    [Export(PropertyHint.Range, "0,90,0.1")] public float maxVerticalAngle = 45;  // 45 degrees  
+    /// <summary>Camera roll angle in degrees when wall running.</summary>
+    [Export(PropertyHint.Range, "0,45,0.5")] public float WallRunTiltAngle = 15.0f;
 
+    [Export(PropertyHint.Range, "-85,0,0.1")] public float MinVerticalAngle = -85f;
+    [Export(PropertyHint.Range, "0,90,0.1")] public float MaxVerticalAngle = 45f;
+
+    [ExportGroup("Zoom")]
+    [Export] public float MinSpringLength = 1.5f;
+    [Export] public float MaxSpringLength = 8.0f;
+    [Export] public float ZoomStep = 0.5f;
+
+    [Export] public Vector3 FollowOffset = new(0f, 1.5f, 0f);
     #endregion
-
 
     #region Tilt State
-    /// <summary>Current camera Z rotation (interpolates toward TargetTilt).</summary>
-    public float CurrentTilt = 0f;
-    
-    /// <summary>Target camera Z rotation (set by WallRunState).</summary>
-    public float TargetTilt = 0f;
+    public float CurrentTilt { get; private set; }
+    public float TargetTilt { get; set; }
     #endregion
 
     /// <summary>
-    /// Called when the node enters the scene tree.
-    /// Sets up mouse capture for first-person style controls.
+    /// Unrolled basis used by player movement so wall-run camera roll never skews input.
     /// </summary>
+    public Basis MovementBasis => SpringArm != null ? SpringArm.GlobalTransform.Basis : GlobalTransform.Basis;
+
     public override void _Ready()
     {
-        // TopLevel = true makes this node ignore parent transforms
-        // Camera position is set manually each frame
         TopLevel = true;
-        
-        // Capture mouse for camera control
-        Input.MouseMode = Input.MouseModeEnum.Captured;
+        if (SpringArm != null)
+        {
+            SpringArm.SpringLength = Mathf.Clamp(SpringArm.SpringLength, MinSpringLength, MaxSpringLength);
+        }
     }
 
-    /// <summary>
-    /// Handles raw input events (mouse movement and escape key).
-    /// </summary>
     public override void _UnhandledInput(InputEvent @event)
     {
-        // === Mouse Look ===
         if (@event is InputEventMouseMotion mouseMotion && Input.MouseMode == Input.MouseModeEnum.Captured)
         {
-            // Negative values = inverted (natural feel)
-            RotateCamera(-mouseMotion.Relative.X * MouseSensitivity, 
-            -mouseMotion.Relative.Y * MouseSensitivity);
+            RotateCamera(-mouseMotion.Relative.X * MouseSensitivity, -mouseMotion.Relative.Y * MouseSensitivity);
+            return;
         }
-        
-        if (Input.IsActionPressed("WheelUp"))
+
+        if (SpringArm != null)
         {
-            SpringArm.SpringLength -= 0.5f; // zoom in
+            if (@event.IsActionPressed(InputActions.WheelUp))
+            {
+                SpringArm.SpringLength = Mathf.Clamp(SpringArm.SpringLength - ZoomStep, MinSpringLength, MaxSpringLength);
+                return;
+            }
+            if (@event.IsActionPressed(InputActions.WheelDown))
+            {
+                SpringArm.SpringLength = Mathf.Clamp(SpringArm.SpringLength + ZoomStep, MinSpringLength, MaxSpringLength);
+                return;
+            }
         }
-        if (Input.IsActionPressed("WheelDown"))
-        {
-            SpringArm.SpringLength += 0.5f; // zoom out
-        }   
-        // === Escape Key: Release Mouse ===
-        if (Input.IsActionJustPressed("ui_cancel"))
+
+        if (@event.IsActionPressed(InputActions.UiCancel))
         {
             Input.MouseMode = Input.MouseModeEnum.Visible;
+            return;
         }
-        
-        // === Click to Recapture Mouse ===
-        if (Input.IsMouseButtonPressed(MouseButton.Left) && Input.MouseMode == Input.MouseModeEnum.Visible)
+
+        if (@event is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }
+            && Input.MouseMode == Input.MouseModeEnum.Visible)
         {
-             Input.MouseMode = Input.MouseModeEnum.Captured;
+            Input.MouseMode = Input.MouseModeEnum.Captured;
+        }
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        // PlayerController calls SyncToTarget() after MoveAndSlide() for zero-lag aiming.
+        if (PlayerTarget is not PlayerController)
+        {
+            SyncToTarget();
         }
     }
 
     /// <summary>
-    /// Frame update: handles player following, gamepad look, and tilt.
+    /// Synchronizes camera rig position to PlayerTarget immediately (also callable post-MoveAndSlide before aiming).
     /// </summary>
+    public void SyncToTarget()
+    {
+        if (GodotObject.IsInstanceValid(PlayerTarget))
+        {
+            GlobalPosition = PlayerTarget.GlobalPosition + FollowOffset;
+        }
+    }
+
     public override void _Process(double delta)
     {
-        // === 1. Follow Player Position ===
-        // Camera rig stays at player's head height
-        if (PlayerTarget != null)
-        {
-            GlobalPosition = PlayerTarget.GlobalPosition + new Vector3(0, 1.5f, 0);
-        }
+        float dt = (float)delta;
 
-        // === 2. Gamepad Camera Control ===
-        // Right stick look (for controllers)
-        Vector2 camInput = Input.GetVector("camera_left", "camera_right", "camera_up", "camera_down");
+        Vector2 camInput = Input.GetVector(
+            InputActions.CameraLeft,
+            InputActions.CameraRight,
+            InputActions.CameraUp,
+            InputActions.CameraDown
+        );
+
         if (camInput != Vector2.Zero)
         {
-            RotateCamera(
-                -camInput.X * ControllerSensitivity * (float)delta, 
-                -camInput.Y * ControllerSensitivity * (float)delta
-            );
+            RotateCamera(-camInput.X * ControllerSensitivity * dt, -camInput.Y * ControllerSensitivity * dt);
         }
 
-        // === 3. Camera Tilt Effect ===
-        // Smoothly interpolate tilt (used for wall running immersion)
-        // Applied to Camera3D child, not SpringArm (preserves look direction)
         if (GameplayCamera != null)
         {
-            CurrentTilt = Mathf.Lerp(CurrentTilt, TargetTilt, TiltSpeed * (float)delta);
+            CurrentTilt = Mathf.Lerp(CurrentTilt, TargetTilt, Mathf.Min(1f, TiltSpeed * dt));
             Vector3 camRot = GameplayCamera.Rotation;
-            camRot.Z = CurrentTilt;  // Z rotation = roll/tilt
+            camRot.Z = CurrentTilt;
             GameplayCamera.Rotation = camRot;
         }
     }
 
-    /// <summary>
-    /// Rotates the camera SpringArm based on input.
-    /// Clamps vertical look to prevent over-rotation.
-    /// </summary>
-    /// <param name="moveX">Horizontal rotation in radians.</param>
-    /// <param name="moveY">Vertical rotation in radians.</param>
     private void RotateCamera(float moveX, float moveY)
     {
         if (SpringArm == null) return;
 
-        // Get current rotation
         Vector3 rot = SpringArm.Rotation;
-        
-        // === Clamp Vertical Look ===
-        // Prevent looking too far up or down using configured angles
-        rot.X = Mathf.Clamp(rot.X, Mathf.DegToRad(minVerticalAngle), Mathf.DegToRad(maxVerticalAngle));
-        rot.Y = Mathf.Wrap(rot.Y, -Mathf.Pi, Mathf.Pi); // Wrap horizontal rotation for consistency
-
-         // Apply rotation to SpringArm
-        rot.X += moveY; // Vertical rotation (pitch)
-        rot.Y += moveX; // Horizontal rotation (yaw)
-
-        // === Reset Z Rotation ===
-        // Force SpringArm Z to 0 so it never tilts sideways
-        // Only the Camera3D child is allowed to tilt (for wall running effect)
-        rot.Z = 0;
+        rot.X = Mathf.Clamp(rot.X + moveY, Mathf.DegToRad(MinVerticalAngle), Mathf.DegToRad(MaxVerticalAngle));
+        rot.Y = Mathf.Wrap(rot.Y + moveX, -Mathf.Pi, Mathf.Pi);
+        rot.Z = 0f;
 
         SpringArm.Rotation = rot;
     }

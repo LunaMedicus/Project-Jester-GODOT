@@ -1,75 +1,64 @@
 using Godot;
 
 /// <summary>
-/// State for horizontal ground dash.
-/// A quick burst of speed in input or camera direction.
-/// Can transition to slide (DiveRoll) via "Slide Hop" mechanic.
+/// Horizontal ground dash with slide-hop transition to DiveRoll and floor-aware post-move exits.
 /// </summary>
 public partial class DashState : BaseState
 {
-    /// <summary>Remaining time in the dash.</summary>
     private double _timer;
 
     public override void Enter()
     {
-        GD.Print("[Dash] Enter");
+        Player.DebugLog("[Dash] Enter");
         _timer = Player.DashDuration;
+        Player.CanUseCoyoteTime = false;
 
-        // === Determine Dash Direction ===
-        // Priority: Input direction > Camera forward
-        Vector2 inputDir = Input.GetVector("ui_left", "ui_right", "ui_up", "ui_down");
+        Vector2 inputDir = Player.GetMoveInput();
         Vector3 dashDir = GetCameraRelativeDirection(inputDir);
-
-        // If no input, dash in camera's forward direction
         if (dashDir == Vector3.Zero)
         {
-            Vector3 camForward = -Player.CameraRig.GameplayCamera.GlobalTransform.Basis.Z;
-            camForward.Y = 0;  // Keep it horizontal
-            dashDir = camForward.Normalized();
+            dashDir = GetCameraForwardXZ();
         }
 
-        // Apply dash velocity (horizontal only, Y = 0)
-        Player.Velocity = new Vector3(dashDir.X * Player.DashSpeed, 0, dashDir.Z * Player.DashSpeed);
+        Player.Velocity = new Vector3(dashDir.X * Player.DashSpeed, 0f, dashDir.Z * Player.DashSpeed);
+        RotateCharacter(dashDir, 1.0);
     }
 
     public override void PhysicsUpdate(double delta)
     {
         _timer -= delta;
-        ClampHorizontalSpeed();
 
-        // === Slide Hop Mechanic ===
-        // If player touches ground and presses dash during a dash,
-        // transition to slide (DiveRoll) for momentum preservation
-        if (Player.IsOnFloor() && Input.IsActionJustPressed("dash"))
+        if (!Player.IsOnFloor())
         {
-            GD.Print("[Dash] Slide hop");
-            Player.ChangeMoveState(Player.StateDiveRoll);
-            return;
+            ApplyGravity(delta);
         }
 
-        // === Dash Duration Ended ===
-        if (_timer <= 0)
+        ClampHorizontalSpeed();
+
+        if (Player.IsOnFloor() && Player.ConsumeDashBuffer())
         {
-            GD.Print("[Dash] End");
-            // Transition based on remaining velocity
-            if (Player.Velocity.Length() > 0.1f)
-            {
-                GD.Print("[Dash] End -> Walk");
-                Player.ChangeMoveState(Player.StateWalk);  // Still moving -> Walk
-            }
-            else
-            {
-                GD.Print("[Dash] End -> Idle");
-                Player.ChangeMoveState(Player.StateIdle);  // Stopped -> Idle
-            }
+            Player.DebugLog("[Dash] Slide hop -> DiveRoll");
+            Player.ChangeMoveState(Player.StateDiveRoll);
         }
     }
 
-    public override void Update(double delta)
+    public override void PostMoveUpdate(double delta)
     {
+        if (_timer > 0d) return;
+
+        if (Player.IsOnFloor())
+        {
+            TransitionToGroundedState();
+        }
+        else
+        {
+            Player.CanUseCoyoteTime = true;
+            Player.ChangeMoveState(Player.StateAir);
+        }
     }
 
     public override void Exit()
     {
+        Player.DashCooldownTimer = Player.DashCooldown;
     }
 }

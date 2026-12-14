@@ -1,107 +1,102 @@
 using Godot;
-using System;
 
 /// <summary>
 /// Basic enemy that floats and chases the player.
-/// Has health, takes damage from card projectiles, and destroys itself when killed.
-/// 
-/// Setup Requirements:
-/// - Player must be in the "Player" group for auto-detection
-/// - Uses CharacterBody3D for collision and movement
+/// Implements IDamageable and emits signals for GDScript visual effects.
 /// </summary>
-public partial class FloatingMask : CharacterBody3D
+public partial class FloatingMask : CharacterBody3D, IDamageable
 {
+    private const float MinLookDistanceSq = 0.0001f;
+    private const float MaxUpCollinearity = 0.99f;
+    private static readonly StringName PlayerGroup = "Player";
+
+    [Signal]
+    public delegate void DamagedEventHandler(float amount, float currentHealth, float maxHealth);
+
+    [Signal]
+    public delegate void DiedEventHandler();
+
     #region Health Settings
-    /// <summary>Maximum health points.</summary>
     [Export] public float MaxHealth = 30.0f;
-    
-    /// <summary>Current health (starts at MaxHealth).</summary>
-    public float CurrentHealth;
+    public float CurrentHealth { get; private set; }
     #endregion
 
     #region Movement Settings
-    /// <summary>Speed when chasing the player (units per second).</summary>
     [Export] public float ChaseSpeed = 3.0f;
-    
-    /// <summary>Minimum distance to maintain from player.</summary>
     [Export] public float StopDistance = 2.0f;
     #endregion
 
-    /// <summary>Reference to the player (auto-detected via group).</summary>
     private Node3D _playerTarget;
+    private bool _isDead;
 
-    /// <summary>
-    /// Called when the enemy spawns.
-    /// Initializes health and finds the player.
-    /// </summary>
     public override void _Ready()
     {
-        // Initialize health to max
         CurrentHealth = MaxHealth;
-
-        // === Auto-Find Player ===
-        // Uses Godot's group system to find the player node
-        // Player must be added to "Player" group in editor or code
-        _playerTarget = GetTree().GetFirstNodeInGroup("Player") as Node3D;
+        _playerTarget = GetTree().GetFirstNodeInGroup(PlayerGroup) as Node3D;
     }
 
-    /// <summary>
-    /// Called by projectiles to deal damage to this enemy.
-    /// </summary>
-    /// <param name="amount">Amount of damage to deal.</param>
     public void TakeDamage(float amount)
     {
-        CurrentHealth -= amount;
-        GD.Print($"{Name} took {amount} damage. Remaining Health: {CurrentHealth}");
+        if (_isDead) return;
 
-        // Check for death
-        if (CurrentHealth <= 0)
+        CurrentHealth = Mathf.Max(0f, CurrentHealth - amount);
+        EmitSignal(SignalName.Damaged, amount, CurrentHealth, MaxHealth);
+
+        if (CurrentHealth <= 0f)
         {
             Die();
         }
     }
 
-    /// <summary>
-    /// Called when health reaches zero.
-    /// Handles death effects and cleanup.
-    /// </summary>
     private void Die()
     {
-        GD.Print($"{Name} Destroyed!");
-        // TODO: Add cool confetti particle effect here later!
-        QueueFree();  // Remove from scene
+        if (_isDead) return;
+        _isDead = true;
+        EmitSignal(SignalName.Died);
+        QueueFree();
     }
 
-    /// <summary>
-    /// Physics update: handles chasing and facing the player.
-    /// </summary>
     public override void _PhysicsProcess(double delta)
     {
-        // No player found - don't move
-        if (_playerTarget == null) return;
+        if (_isDead) return;
 
-        // === 1. Calculate Direction to Player ===
-        Vector3 directionToPlayer = (_playerTarget.GlobalPosition - GlobalPosition);
-        float distance = directionToPlayer.Length();
-
-        // === 2. Chase Logic ===
-        if (distance > StopDistance)
+        if (!GodotObject.IsInstanceValid(_playerTarget))
         {
-            // Too far - move toward player
-            Velocity = directionToPlayer.Normalized() * ChaseSpeed;
+            _playerTarget = GetTree().GetFirstNodeInGroup(PlayerGroup) as Node3D;
+            if (!GodotObject.IsInstanceValid(_playerTarget))
+                return;
+        }
+
+        Vector3 offset = _playerTarget.GlobalPosition - GlobalPosition;
+        float distanceSq = offset.LengthSquared();
+
+        if (distanceSq > StopDistance * StopDistance)
+        {
+            Velocity = offset.Normalized() * ChaseSpeed;
         }
         else
         {
-            // Close enough - stop moving
             Velocity = Vector3.Zero;
         }
 
-        // Apply movement
         MoveAndSlide();
 
-        // === 3. Face the Player ===
-        // Always look at player for visual feedback
-        // Vector3.Up keeps the enemy upright
-        LookAt(_playerTarget.GlobalPosition, Vector3.Up);
+        // Guard LookAt against zero distance and steep vertical angles collinear with Vector3.Up.
+        if (distanceSq > MinLookDistanceSq)
+        {
+            Vector3 dir = offset / Mathf.Sqrt(distanceSq);
+            if (Mathf.Abs(dir.Dot(Vector3.Up)) < MaxUpCollinearity)
+            {
+                LookAt(_playerTarget.GlobalPosition, Vector3.Up);
+            }
+            else
+            {
+                Vector3 flatTarget = new(_playerTarget.GlobalPosition.X, GlobalPosition.Y, _playerTarget.GlobalPosition.Z);
+                if (flatTarget.DistanceSquaredTo(GlobalPosition) > MinLookDistanceSq)
+                {
+                    LookAt(flatTarget, Vector3.Up);
+                }
+            }
+        }
     }
 }

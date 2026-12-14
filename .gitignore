@@ -1,4 +1,6 @@
-# Godot 4+ specific ignores
+# Godot 4+ and .NET build ignores
 .godot/
 /android/
+bin/
+obj/
 .DS_Store
