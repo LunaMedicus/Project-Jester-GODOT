@@ -53,6 +53,7 @@ public partial class PlayerController : CharacterBody3D
     [ExportGroup("Movement")]
     [Export] public float RunSpeed = 10.0f;
     [Export] public float WalkSpeed = 4.0f;
+    [Export] public float VoidRespawnY = -30.0f;
     [Export] public float JumpVelocity = 10.0f;
     [Export] public float Gravity = 10.0f;
     [Export] public float MaxSpeed = 35.0f;
@@ -276,6 +277,12 @@ public partial class PlayerController : CharacterBody3D
 
         _currentMoveState?.PostMoveUpdate(delta);
 
+        if (GlobalPosition.Y < VoidRespawnY)
+        {
+            GetTree().ReloadCurrentScene();
+            return;
+        }
+
         // Sync camera follow to the post-move player transform so ActionFSM aims from current camera state.
         CameraRig?.SyncToTarget();
         _currentActionState?.PhysicsUpdate(delta);
@@ -407,11 +414,11 @@ public partial class PlayerController : CharacterBody3D
             _ => AnimWalk
         };
 
-        _animPlayback.Travel(target);
-        if (_animPlayback.GetTravelPath().Count == 0 && _animPlayback.GetCurrentNode() != target)
-        {
+        // Travel crossfades. A change that lands mid-fade would queue behind that fade, so snap instead.
+        if (_animPlayback.GetFadingFromNode().IsEmpty)
+            _animPlayback.Travel(target);
+        else
             _animPlayback.Start(target);
-        }
     }
 
     private void UpdateLocomotionBlend(float dt)

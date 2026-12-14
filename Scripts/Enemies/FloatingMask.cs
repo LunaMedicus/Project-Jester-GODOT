@@ -8,6 +8,7 @@ public partial class FloatingMask : CharacterBody3D, IDamageable
 {
     private const float MinLookDistanceSq = 0.0001f;
     private const float MaxUpCollinearity = 0.99f;
+    private const float DeathLingerSeconds = 0.2f;
     private static readonly StringName PlayerGroup = "Player";
 
     [Signal]
@@ -24,6 +25,7 @@ public partial class FloatingMask : CharacterBody3D, IDamageable
     #region Movement Settings
     [Export] public float ChaseSpeed = 3.0f;
     [Export] public float StopDistance = 2.0f;
+    [Export] public float AggroRange = 25.0f;
     #endregion
 
     private Node3D _playerTarget;
@@ -53,7 +55,10 @@ public partial class FloatingMask : CharacterBody3D, IDamageable
         if (_isDead) return;
         _isDead = true;
         EmitSignal(SignalName.Died);
-        QueueFree();
+        // Stay visible long enough for the hit flash, but stop blocking cards and the player.
+        CollisionLayer = 0;
+        CollisionMask = 0;
+        GetTree().CreateTimer(DeathLingerSeconds).Timeout += QueueFree;
     }
 
     public override void _PhysicsProcess(double delta)
@@ -69,6 +74,12 @@ public partial class FloatingMask : CharacterBody3D, IDamageable
 
         Vector3 offset = _playerTarget.GlobalPosition - GlobalPosition;
         float distanceSq = offset.LengthSquared();
+
+        if (distanceSq > AggroRange * AggroRange)
+        {
+            Velocity = Vector3.Zero;
+            return;
+        }
 
         if (distanceSq > StopDistance * StopDistance)
         {

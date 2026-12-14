@@ -13,7 +13,8 @@ public partial class JumpState : BaseState
     {
         Player.DebugLog("[Jump] Enter");
         Player.CanUseCoyoteTime = false;
-        _jumpCutApplied = false;
+        // A buffered press already released gets a full jump, not a first-tick short hop.
+        _jumpCutApplied = !Input.IsActionPressed(InputActions.Jump);
 
         Player.Velocity = new Vector3(Player.Velocity.X, Player.JumpVelocity, Player.Velocity.Z);
     }

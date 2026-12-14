@@ -159,7 +159,7 @@ node_connections = [&"AttackShot", 0, &"Locomotion", &"AttackShot", 1, &"AttackA
 
 [node name="Player" type="CharacterBody3D" unique_id=524560835 node_paths=PackedStringArray("CameraRig", "AnimationTree", "RightHandPos", "LeftHandPos") groups=["Player"]]
 collision_layer = 2
-collision_mask = 5
+collision_mask = 13
 script = ExtResource("1_hqtel")
 CameraRig = NodePath("CamOrigin")
 AnimationTree = NodePath("AnimationTree")

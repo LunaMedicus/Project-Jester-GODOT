@@ -24,6 +24,8 @@ public partial class LedgeGrabState : BaseState
         }
 
         _enteredSuccessfully = true;
+        // A jump pressed before the grab must not fling the player straight back off.
+        Player.ConsumeJumpBuffer();
         Player.WallNormal = wallNormal;
         Player.CanUseCoyoteTime = false;
         Player.Velocity = Vector3.Zero;

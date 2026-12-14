@@ -200,6 +200,10 @@ public abstract partial class BaseState : Node
         if (Player.WallRunCooldown > 0f || Player.IsOnFloor())
             return false;
 
+        // A standing jump beside a wall must stay a jump; wall-running needs real horizontal speed.
+        if (new Vector2(Player.Velocity.X, Player.Velocity.Z).LengthSquared() < Player.WalkSpeed * Player.WalkSpeed)
+            return false;
+
         if (TryGetValidWallNormal(Player.RightWall, out Vector3 rightNormal))
         {
             Player.WallNormal = rightNormal;

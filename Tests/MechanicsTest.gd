@@ -785,6 +785,16 @@ func _test_ledge_grab_and_slide_hop(world: Node, player: CharacterBody3D) -> voi
 	await physics_frame
 	_assert(player.velocity.y > 4.0 and player.velocity.z > 2.0, "Ledge jump-back must propel upward and away (+Z)")
 
+	# 5. A jump buffered before the grab must not fire the jump-back
+	player.LedgeGrabCooldown = 0.0
+	player.global_position = Vector3(0.0, 20.0, -0.35)
+	player.rotation = Vector3.ZERO
+	player.WallNormal = Vector3(0.0, 0.0, 1.0)
+	player._UnhandledInput(jump_ev)
+	player.ChangeMoveState(player.StateLedgeGrab)
+	await physics_frame
+	_assert(player.velocity.length() < 0.01, "Jump buffered before a ledge grab must not launch the player")
+
 	player.MoveStateChanged.disconnect(move_cb)
 	ledge.queue_free()
 
