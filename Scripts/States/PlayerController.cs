@@ -115,6 +115,7 @@ public partial class PlayerController : CharacterBody3D
     private float _dashBufferTimer;
     private float _attackBufferTimer;
 
+    public CollisionShape3D BodyCollider { get; private set; }
     public ShapeCast3D PoleCheck { get; private set; }
     public RayCast3D RightWall { get; private set; }
     public RayCast3D LeftWall { get; private set; }
@@ -155,10 +156,15 @@ public partial class PlayerController : CharacterBody3D
         {
             GD.PushWarning("PlayerController: CardScene export is unassigned; card attacks will be skipped.");
         }
+        if (BodyCollider == null)
+        {
+            GD.PushWarning("PlayerController: CollisionShape3D body collider not found; falling back to default radius.");
+        }
     }
 
     private void CacheCollisionNodes()
     {
+        BodyCollider = GetNodeOrNull<CollisionShape3D>("CollisionShape3D");
         PoleCheck = GetNodeOrNull<ShapeCast3D>("PoleCheck");
         RightWall = GetNodeOrNull<RayCast3D>("WallChecks/RightWall");
         LeftWall = GetNodeOrNull<RayCast3D>("WallChecks/LeftWall");

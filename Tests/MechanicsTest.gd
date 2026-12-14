@@ -40,6 +40,8 @@ func _run_all(world: Node) -> void:
 	await _test_animation_crossfade_and_oneshot(player, anim_tree, playback)
 	await _test_cooldowns(world, player)
 	await _test_pole_orbit(world, player)
+	await _test_pole_offset_and_exits(world, player)
+	await _test_pole_shapes(world, player)
 	await _test_wall_run_integrated_and_ceiling_exit(world, player, cam_rig)
 	await _test_dive_bonk_and_roll_buffers(world, player)
 	await _test_ledge_grab_and_slide_hop(world, player)
@@ -163,10 +165,14 @@ func _test_cooldowns(world: Node, player: CharacterBody3D) -> void:
 	_assert(player.DashCooldownTimer > 0.0, "DashCooldownTimer must be set on Dash exit")
 
 	# Direct PoleClimb entry with no pole present must bail to Air without side effects or cooldown
+	var rej_states: Array[String] = []
+	var rej_cb := func(state_name: String): rej_states.append(state_name)
+	player.MoveStateChanged.connect(rej_cb)
 	player.PoleGrabCooldown = 0.0
 	player.CanUseCoyoteTime = true
 	player.velocity = Vector3(0.0, -2.5, 0.0)
 	player.ChangeMoveState(player.StatePoleClimb)
+	_assert("Air" in rej_states and "PoleClimb" not in rej_states, "Rejected PoleClimb entry must transition to AirState")
 	_assert(player.PoleGrabCooldown == 0.0 and player.CanUseCoyoteTime == true and absf(player.velocity.y - (-2.5)) < 0.001, "Rejected PoleClimb entry without pole must be side-effect-free")
 
 	var pole := world.get_node("Pole") as Node3D
@@ -180,11 +186,14 @@ func _test_cooldowns(world: Node, player: CharacterBody3D) -> void:
 	_assert(player.PoleGrabCooldown > 0.0, "PoleGrabCooldown must be set on PoleClimb exit")
 
 	# Direct LedgeGrab entry with no ledge present must bail to Air without side effects or cooldown
+	rej_states.clear()
 	player.global_position = Vector3(0.0, 1.5, 0.0)
 	player.LedgeGrabCooldown = 0.0
 	player.CanUseCoyoteTime = true
 	player.velocity = Vector3(0.0, -2.5, 0.0)
 	player.ChangeMoveState(player.StateLedgeGrab)
+	player.MoveStateChanged.disconnect(rej_cb)
+	_assert("Air" in rej_states and "LedgeGrab" not in rej_states, "Rejected LedgeGrab entry must transition to AirState")
 	_assert(player.LedgeGrabCooldown == 0.0 and player.CanUseCoyoteTime == true and absf(player.velocity.y - (-2.5)) < 0.001, "Rejected LedgeGrab entry without ledge must be side-effect-free")
 
 	player.DashCooldownTimer = 0.0
@@ -197,7 +206,7 @@ func _test_pole_orbit(world: Node, player: CharacterBody3D) -> void:
 	var pole := world.get_node("Pole") as Node3D
 	var pole_check_r := (player.PoleCheck.shape as SphereShape3D).radius
 	var cyl_r := ((pole.get_node("CollisionShape3D") as CollisionShape3D).shape as CylinderShape3D).radius
-	var grab_radius := pole_check_r + cyl_r + 0.05 # 0.85m: non-penetrating outside capsule(0.5)+pole(0.3) and inside sensor reach(1.3)
+	var grab_radius := pole_check_r + cyl_r + 0.05 # 0.85m: clears capsule(0.5)+pole(0.3) within max center reach 1.3m (0.3m cyl + 1.0m PoleCheck)
 	player.PoleGrabCooldown = 0.0
 	player.global_position = Vector3(pole.global_position.x, pole.global_position.y + 1.5, pole.global_position.z + grab_radius)
 	player.rotation = Vector3.ZERO
@@ -234,7 +243,8 @@ func _test_pole_orbit(world: Node, player: CharacterBody3D) -> void:
 	Input.action_release(&"move_right")
 	_assert(player.global_position.distance_to(start_pos) > 0.01 and player.global_position.x > start_pos.x, "Velocity-driven pole orbit with move_right must move player right (+X)")
 
-	# Camera flipped 180 deg (looking +Z): screen-right move_right must orbit toward -X
+	# Release for a frame before rotating camera 180 deg, then re-press move_right (screen-right -> -X)
+	await physics_frame
 	var flipped_start_x := player.global_position.x
 	player.CameraRig.get_node("SpringArm3D").rotation = Vector3(0.0, PI, 0.0)
 	Input.action_press(&"move_right")
@@ -244,8 +254,38 @@ func _test_pole_orbit(world: Node, player: CharacterBody3D) -> void:
 	player.CameraRig.get_node("SpringArm3D").rotation = Vector3.ZERO
 	_assert(player.global_position.x < flipped_start_x, "Camera-relative pole orbit with flipped camera must move player toward screen-right (-X)")
 
+	# Self-contained opposite-sign deadzone re-press: explicitly set flipped camera, latch -1, then re-press at z=-0.03 (alignment=+0.035 opposite sign)
 	player.ChangeMoveState(player.StateIdle)
 	player.PoleGrabCooldown = 0.0
+	player.CameraRig.get_node("SpringArm3D").rotation = Vector3(0.0, PI, 0.0)
+	player.global_position = Vector3(pole.global_position.x, pole.global_position.y + 1.5, pole.global_position.z + grab_radius)
+	player.rotation = Vector3.ZERO
+	await physics_frame
+	player.ChangeMoveState(player.StatePoleClimb)
+	Input.action_press(&"move_right")
+	await physics_frame
+	Input.action_release(&"move_right")
+	# Geometry: offsetXZ=(+0.85, 0, -0.03), camRight=(-1, 0, 0), Up x offsetXZ ≈ (-0.03, 0, -0.85) -> dot ≈ +0.035 (< OrbitAlignmentThreshold=0.1)
+	player.global_position = Vector3(pole.global_position.x + grab_radius, pole.global_position.y + 1.5, pole.global_position.z - 0.03)
+	player.rotation = Vector3(0.0, PI * 0.5, 0.0) # Opposite-sign deadzone alignment (+0.035) inside |dot| < 0.1
+	await physics_frame
+	var dz_start_z := player.global_position.z
+	Input.action_press(&"move_right")
+	await physics_frame
+	await physics_frame
+	Input.action_release(&"move_right")
+	player.CameraRig.get_node("SpringArm3D").rotation = Vector3.ZERO
+	_assert(player.global_position.z > dz_start_z, "Opposite-sign deadzone re-press (+0.035) after -1 latch must preserve _orbitSign=-1 (+Z)")
+
+	player.ChangeMoveState(player.StateIdle)
+	player.PoleGrabCooldown = 0.0
+
+
+func _test_pole_offset_and_exits(world: Node, player: CharacterBody3D) -> void:
+	var pole := world.get_node("Pole") as Node3D
+	var pole_check_r := (player.PoleCheck.shape as SphereShape3D).radius
+	var cyl_r := ((pole.get_node("CollisionShape3D") as CollisionShape3D).shape as CylinderShape3D).radius
+	var grab_radius := pole_check_r + cyl_r + 0.05
 
 	# XZ-offset CollisionShape3D pole must orient toward and orbit symmetrically around shape world center
 	var offset_pole := StaticBody3D.new()
@@ -295,6 +335,7 @@ func _test_pole_orbit(world: Node, player: CharacterBody3D) -> void:
 	player.rotation = Vector3.ZERO
 	await physics_frame
 	player.ChangeMoveState(player.StatePoleClimb)
+	pole_exits.clear()
 	_assert(player.PoleCheck.is_colliding(), "Player must start overlapping bottom of elevated pole before descending")
 	Input.action_press(&"move_back")
 	for _i in range(8):
@@ -306,13 +347,13 @@ func _test_pole_orbit(world: Node, player: CharacterBody3D) -> void:
 	_assert(player.velocity.y < -5.0, "Descending off pole bottom must preserve downward velocity without upward pop")
 
 	# Ascending off top of elevated pole (cylinder top y=23.0, contact lost above 23.0 + pole_check_r) must trigger top-out pop
-	pole_exits.clear()
 	player.ChangeMoveState(player.StateIdle)
 	player.PoleGrabCooldown = 0.0
 	player.global_position = Vector3(12.0, 23.0 + pole_check_r - 0.15, 8.0 + grab_radius)
 	player.rotation = Vector3.ZERO
 	await physics_frame
 	player.ChangeMoveState(player.StatePoleClimb)
+	pole_exits.clear()
 	_assert(player.PoleCheck.is_colliding(), "Player must start overlapping top of elevated pole before climbing out")
 	Input.action_press(&"move_forward")
 	for _i in range(8):
@@ -320,12 +361,223 @@ func _test_pole_orbit(world: Node, player: CharacterBody3D) -> void:
 		if "Air" in pole_exits:
 			break
 	Input.action_release(&"move_forward")
-	player.MoveStateChanged.disconnect(pole_exit_cb)
 	_assert("Air" in pole_exits, "Climbing off top of pole must break PoleClimb into AirState")
 	_assert(player.velocity.y > 4.0, "Climbing off pole top must grant upward top-out impulse")
 
+	# Continuous held orbit across the screen-radial deadzone must sweep monotonically without limit-cycle jitter
+	player.ChangeMoveState(player.StateIdle)
+	player.PoleGrabCooldown = 0.0
+	player.global_position = Vector3(12.0 + grab_radius, 20.0, 8.15)
+	player.rotation = Vector3(0.0, PI * 0.5, 0.0) # Facing -X toward (12, 8); enters deadzone cleanly while orbiting
+	await physics_frame
+	player.ChangeMoveState(player.StatePoleClimb)
+	var prev_z := player.global_position.z
+	var monotonic_z := true
+	Input.action_press(&"move_right")
+	for _i in range(15):
+		await physics_frame
+		if player.global_position.z >= prev_z:
+			monotonic_z = false
+		prev_z = player.global_position.z
+	Input.action_release(&"move_right")
+	_assert(monotonic_z and player.global_position.z < (8.0 - 0.1), "Held move_right orbit must sweep monotonically through radial deadzone onto -Z hemisphere (z=%.2f)" % player.global_position.z)
+
+	# Near-center and near-threshold (0.049m perpendicular, 0.01m) entries must clamp speed <= RunSpeed and clear player+pole capsules
+	var max_allowed_speed: float = player.RunSpeed + 0.1
+	var player_cap_r := (player.get_node("CollisionShape3D").shape as CapsuleShape3D).radius
+	var required_clear_r := offset_cyl.radius + player_cap_r # 0.3 + 0.5 = 0.80m true surface clearance
+	for rel_offset in [Vector3(0.0, 0.0, 0.15), Vector3(0.0, 0.0, 0.01), Vector3(0.049, 0.0, 0.0)]:
+		player.ChangeMoveState(player.StateIdle)
+		player.PoleGrabCooldown = 0.0
+		player.global_position = Vector3(12.0, 20.0, 8.0) + rel_offset
+		player.rotation = Vector3.ZERO
+		await physics_frame
+		player.ChangeMoveState(player.StatePoleClimb)
+		Input.action_press(&"move_right")
+		await physics_frame
+		_assert(Vector2(player.velocity.x, player.velocity.z).length() <= max_allowed_speed, "Near-center pole orbit (%s) must stay <= RunSpeed" % str(rel_offset))
+		for _j in range(5):
+			await physics_frame
+		Input.action_release(&"move_right")
+		var converged_r := Vector2(player.global_position.x - 12.0, player.global_position.z - 8.0).length()
+		_assert(converged_r >= required_clear_r, "Near-center grab must clear pole+player radii (r=%.2f >= %.2f)" % [converged_r, required_clear_r])
+
+	# Purely vertical climb (no orbit input) from near-center must also expand clear of pole mesh
+	player.ChangeMoveState(player.StateIdle)
+	player.PoleGrabCooldown = 0.0
+	player.global_position = Vector3(12.0, 20.0, 8.01)
+	player.rotation = Vector3.ZERO
+	await physics_frame
+	player.ChangeMoveState(player.StatePoleClimb)
+	Input.action_press(&"move_forward")
+	for _j in range(6):
+		await physics_frame
+	Input.action_release(&"move_forward")
+	var vertical_clear_r := Vector2(player.global_position.x - 12.0, player.global_position.z - 8.0).length()
+	_assert(vertical_clear_r >= required_clear_r, "Near-center vertical climb without orbit must still clear pole+player radii (r=%.2f >= %.2f)" % [vertical_clear_r, required_clear_r])
+
+	# Mid-pole loss of contact below top Y while holding move_forward must NOT grant a top-out impulse
+	player.ChangeMoveState(player.StateIdle)
+	player.PoleGrabCooldown = 0.0
+	player.global_position = Vector3(12.0, 20.0, 8.0 + grab_radius)
+	player.rotation = Vector3.ZERO
+	await physics_frame
+	player.ChangeMoveState(player.StatePoleClimb)
+	pole_exits.clear()
+	Input.action_press(&"move_forward")
+	await physics_frame
+	offset_pole.position = Vector3(100.0, 20.0, 100.0)
+	await physics_frame
+	await physics_frame
+	Input.action_release(&"move_forward")
+	_assert("Air" in pole_exits and player.velocity.y <= 0.0, "Mid-pole contact loss below pole top must not grant upward top-out impulse")
+
+	player.MoveStateChanged.disconnect(pole_exit_cb)
 	player.ChangeMoveState(player.StateIdle)
 	offset_pole.queue_free()
+	player.PoleGrabCooldown = 0.0
+
+
+func _test_pole_shapes(world: Node, player: CharacterBody3D) -> void:
+	var pole_check_r := (player.PoleCheck.shape as SphereShape3D).radius
+	var player_cap_r := (player.get_node("CollisionShape3D").shape as CapsuleShape3D).radius
+	var pole_exits: Array[String] = []
+	var pole_exit_cb := func(state_name: String): pole_exits.append(state_name)
+	player.MoveStateChanged.connect(pole_exit_cb)
+
+	# Tilted CapsuleShape3D pole top-Y discrimination: +45 deg around X (top sphere at z=9.06, y=21.06; exact top=21.56 vs old bug ~21.77)
+	var tilt_cap_pole := StaticBody3D.new()
+	tilt_cap_pole.collision_layer = 8
+	var tilt_col := CollisionShape3D.new()
+	var tilt_cap := CapsuleShape3D.new()
+	tilt_cap.height = 4.0
+	tilt_cap.radius = 0.5
+	tilt_col.shape = tilt_cap
+	tilt_cap_pole.position = Vector3(-12.0, 20.0, 8.0)
+	tilt_col.rotation = Vector3(deg_to_rad(45.0), 0.0, 0.0)
+	tilt_cap_pole.add_child(tilt_col)
+	world.add_child(tilt_cap_pole)
+	var exact_cap_top_y := 20.0 + cos(deg_to_rad(45.0)) * (2.0 - 0.5) + 0.5 # ≈ 21.56
+	# Contact at z = 10.33 (sweep tip at z = 9.83, dz = 0.77 from z=9.06) breaks at y ≈ 21.70 (between 21.56 and buggy 21.77)
+	player.ChangeMoveState(player.StateIdle)
+	player.PoleGrabCooldown = 0.0
+	player.global_position = Vector3(-12.0, exact_cap_top_y + 0.02, 10.33)
+	player.rotation = Vector3.ZERO
+	await physics_frame
+	player.ChangeMoveState(player.StatePoleClimb)
+	pole_exits.clear()
+	player.PoleCheck.force_shapecast_update()
+	_assert(player.PoleCheck.is_colliding(), "Player must overlap top of tilted capsule pole")
+	Input.action_press(&"move_forward")
+	for _i in range(8):
+		await physics_frame
+		if "Air" in pole_exits:
+			break
+	Input.action_release(&"move_forward")
+	_assert("Air" in pole_exits and player.velocity.y > 4.0, "Tilted CapsuleShape3D top-out must trigger between exact Minkowski 21.56 and overestimate 21.77")
+	tilt_cap_pole.queue_free()
+
+	# BoxShape3D pole symmetry check: cardinal/corner clearance, non-square rectangle retention, and top-out impulse
+	var box_pole := StaticBody3D.new()
+	box_pole.collision_layer = 8
+	var box_col := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = Vector3(0.6, 4.0, 0.6)
+	box_col.shape = box_shape
+	box_pole.position = Vector3(-20.0, 20.0, 8.0)
+	box_pole.add_child(box_col)
+	world.add_child(box_pole)
+	player.ChangeMoveState(player.StateIdle)
+	player.PoleGrabCooldown = 0.0
+	player.global_position = Vector3(-20.0, 20.0, 8.05)
+	player.rotation = Vector3.ZERO
+	await physics_frame
+	player.ChangeMoveState(player.StatePoleClimb)
+	Input.action_press(&"move_right")
+	for _j in range(6):
+		await physics_frame
+	Input.action_release(&"move_right")
+	var box_clear_r := Vector2(player.global_position.x - (-20.0), player.global_position.z - 8.0).length()
+	_assert(box_clear_r >= 0.3 + player_cap_r, "BoxShape3D pole orbit must converge outside box+player radii (r=%.2f)" % box_clear_r)
+
+	# 45-deg corner diagonal on 0.6x0.6 box (corner dist = 0.3*sqrt(2) ≈ 0.424 -> min clear = 0.424 + 0.50 = 0.924m)
+	player.ChangeMoveState(player.StateIdle)
+	player.PoleGrabCooldown = 0.0
+	player.global_position = Vector3(-20.0 + 0.35, 20.0, 8.0 + 0.35)
+	player.rotation = Vector3(0.0, deg_to_rad(45.0), 0.0)
+	await physics_frame
+	player.ChangeMoveState(player.StatePoleClimb)
+	for _j in range(4):
+		await physics_frame
+	var corner_clear_r := Vector2(player.global_position.x - (-20.0), player.global_position.z - 8.0).length()
+	_assert(corner_clear_r >= 0.3 * sqrt(2.0) + player_cap_r, "BoxShape3D corner clearance must clear diagonal extent+capsule (r=%.3f)" % corner_clear_r)
+
+	player.ChangeMoveState(player.StateIdle)
+	player.PoleGrabCooldown = 0.0
+	player.global_position = Vector3(-20.0, 22.0 + pole_check_r - 0.15, 8.85)
+	player.rotation = Vector3.ZERO
+	await physics_frame
+	player.ChangeMoveState(player.StatePoleClimb)
+	pole_exits.clear()
+	Input.action_press(&"move_forward")
+	for _i in range(8):
+		await physics_frame
+		if "Air" in pole_exits:
+			break
+	Input.action_release(&"move_forward")
+	_assert("Air" in pole_exits and player.velocity.y > 4.0, "BoxShape3D pole top-out must trigger upward impulse")
+
+	# Non-square rectangular 0.6x4.0x2.0 box: orbiting from long face (+Z, grabbed outside at 1.75m) toward narrow face (+X) must keep contact AND maintain >= capsule radius perpendicular surface distance at oblique angles
+	box_shape.size = Vector3(0.6, 4.0, 2.0)
+	player.ChangeMoveState(player.StateIdle)
+	player.PoleGrabCooldown = 0.0
+	player.global_position = Vector3(-20.0, 20.0, 8.0 + 1.0 + player_cap_r + 0.25) # 1.75m (extra initial distance on long face)
+	player.rotation = Vector3.ZERO
+	await physics_frame
+	player.ChangeMoveState(player.StatePoleClimb)
+	pole_exits.clear()
+	player.PoleCheck.force_shapecast_update()
+	_assert(player.PoleCheck.is_colliding(), "Player must overlap rectangular box on PoleClimb entry")
+	var min_surface_dist := INF
+	Input.action_press(&"move_right")
+	for _j in range(18):
+		await physics_frame
+		var dx := maxf(0.0, absf(player.global_position.x - (-20.0)) - 0.3)
+		var dz := maxf(0.0, absf(player.global_position.z - 8.0) - 1.0)
+		min_surface_dist = minf(min_surface_dist, Vector2(dx, dz).length())
+	Input.action_release(&"move_right")
+	_assert("Air" not in pole_exits, "Orbiting around rectangular 0.6x2.0 box must track contour without dropping PoleCheck")
+	_assert(min_surface_dist >= player_cap_r, "Oblique rounded-box orbit must clear capsule radius at every angle (min_dist=%.3f >= %.2f)" % [min_surface_dist, player_cap_r])
+	box_pole.queue_free()
+
+	# Tilted CylinderShape3D horizontal radius check: r=0.25, h=1.0, 45 deg around Z -> extent = 0.25 + 0.5*cos(45) ≈ 0.604, clearance threshold ≈ 1.104m
+	var tilt_cyl_pole := StaticBody3D.new()
+	tilt_cyl_pole.collision_layer = 8
+	var tilt_cyl_col := CollisionShape3D.new()
+	var tilt_cyl := CylinderShape3D.new()
+	tilt_cyl.radius = 0.25
+	tilt_cyl.height = 1.0
+	tilt_cyl_col.shape = tilt_cyl
+	tilt_cyl_pole.position = Vector3(-28.0, 20.0, 8.0)
+	tilt_cyl_col.rotation = Vector3(0.0, 0.0, deg_to_rad(45.0))
+	tilt_cyl_pole.add_child(tilt_cyl_col)
+	world.add_child(tilt_cyl_pole)
+	player.ChangeMoveState(player.StateIdle)
+	player.PoleGrabCooldown = 0.0
+	player.global_position = Vector3(-28.0, 20.0, 8.20)
+	player.rotation = Vector3.ZERO
+	await physics_frame
+	player.ChangeMoveState(player.StatePoleClimb)
+	Input.action_press(&"move_right")
+	for _j in range(8):
+		await physics_frame
+	Input.action_release(&"move_right")
+	var tilt_cyl_r := Vector2(player.global_position.x - (-28.0), player.global_position.z - 8.0).length()
+	_assert(tilt_cyl_r >= 0.25 + 0.5 * cos(deg_to_rad(45.0)) + player_cap_r, "Tilted CylinderShape3D horizontal radius must expand clear of axial tilt (r=%.2f)" % tilt_cyl_r)
+	tilt_cyl_pole.queue_free()
+
+	player.MoveStateChanged.disconnect(pole_exit_cb)
+	player.ChangeMoveState(player.StateIdle)
 	player.PoleGrabCooldown = 0.0
 
 

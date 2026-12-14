@@ -2,7 +2,7 @@ using Godot;
 
 /// <summary>
 /// Ledge hang state using Godot's -Z forward convention.
-/// Aligns player facing into the wall on enter and applies exit cooldown across all valid exits.
+/// Aligns player facing into the wall on enter and applies exit cooldown after every valid entry.
 /// </summary>
 public partial class LedgeGrabState : BaseState
 {
