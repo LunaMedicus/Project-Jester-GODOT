@@ -70,13 +70,13 @@ All action presses for `Jump`, `Dash`, and `Attack` are captured in `PlayerContr
 
 ```mermaid
 flowchart TD
-    Frame["Physics Frame (PlayerController._PhysicsProcess)"] --> Timers["1. UpdateTimers(dt)\n(input buffers + move cooldowns)"]
-    Timers --> MovePre["2. MoveFSM.PhysicsUpdate(delta)\n(read input, transitions, set Velocity)"]
-    MovePre --> Blend["3. UpdateLocomotionBlend(dt)\n(local-space WalkState BlendSpace2D)"]
-    Blend --> MoveSlide["4. MoveAndSlide()\n(Jolt physics resolution)"]
-    MoveSlide --> MovePost["5. MoveFSM.PostMoveUpdate(delta)\n(same-tick IsOnFloor() & slide-collision checks)"]
-    MovePost --> CamSync["6. CameraRig.SyncToTarget()\n(snap camera pivot to post-move position)"]
-    CamSync --> Action["7. ActionFSM.PhysicsUpdate(delta)\n(aim & throw from current camera transform)"]
+	Frame["Physics Frame (PlayerController._PhysicsProcess)"] --> Timers["1. UpdateTimers(dt)\n(input buffers + move cooldowns)"]
+	Timers --> MovePre["2. MoveFSM.PhysicsUpdate(delta)\n(read input, transitions, set Velocity)"]
+	MovePre --> Blend["3. UpdateLocomotionBlend(dt)\n(local-space WalkState BlendSpace2D)"]
+	Blend --> MoveSlide["4. MoveAndSlide()\n(Jolt physics resolution)"]
+	MoveSlide --> MovePost["5. MoveFSM.PostMoveUpdate(delta)\n(same-tick IsOnFloor() & slide-collision checks)"]
+	MovePost --> CamSync["6. CameraRig.SyncToTarget()\n(snap camera pivot to post-move position)"]
+	CamSync --> Action["7. ActionFSM.PhysicsUpdate(delta)\n(aim & throw from current camera transform)"]
 ```
 
 ### Why `PostMoveUpdate` + `SyncToTarget` Order Matters
@@ -88,68 +88,68 @@ flowchart TD
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Idle
-    Idle --> Walk : "Move input != 0"
-    Walk --> Idle : "Move input == 0"
-    Idle --> Jump : "ConsumeJumpBuffer()"
-    Walk --> Jump : "ConsumeJumpBuffer()"
-    Idle --> Dash : "DashCooldown <= 0 & ConsumeDashBuffer()"
-    Walk --> Dash : "DashCooldown <= 0 & ConsumeDashBuffer()"
-    Idle --> Air : "PostMoveUpdate: !IsOnFloor()"
-    Walk --> Air : "PostMoveUpdate: !IsOnFloor()"
+	[*] --> Idle
+	Idle --> Walk : "Move input != 0"
+	Walk --> Idle : "Move input == 0"
+	Idle --> Jump : "ConsumeJumpBuffer()"
+	Walk --> Jump : "ConsumeJumpBuffer()"
+	Idle --> Dash : "DashCooldown <= 0 & ConsumeDashBuffer()"
+	Walk --> Dash : "DashCooldown <= 0 & ConsumeDashBuffer()"
+	Idle --> Air : "PostMoveUpdate: !IsOnFloor()"
+	Walk --> Air : "PostMoveUpdate: !IsOnFloor()"
 
-    Dash --> DiveRoll : "IsOnFloor() & ConsumeDashBuffer()"
-    Dash --> Walk : "Timer <= 0 & IsOnFloor()"
-    Dash --> Idle : "Timer <= 0 & IsOnFloor()"
-    Dash --> Air : "Timer <= 0 & !IsOnFloor()"
+	Dash --> DiveRoll : "IsOnFloor() & ConsumeDashBuffer()"
+	Dash --> Walk : "Timer <= 0 & IsOnFloor()"
+	Dash --> Idle : "Timer <= 0 & IsOnFloor()"
+	Dash --> Air : "Timer <= 0 & !IsOnFloor()"
 
-    DiveRoll --> Jump : "IsOnFloor() & ConsumeJumpBuffer()"
-    DiveRoll --> Air : "PostMoveUpdate: !IsOnFloor()"
-    DiveRoll --> Walk : "Timer <= 0 & IsOnFloor()"
-    DiveRoll --> Idle : "Timer <= 0 & IsOnFloor()"
+	DiveRoll --> Jump : "IsOnFloor() & ConsumeJumpBuffer()"
+	DiveRoll --> Air : "PostMoveUpdate: !IsOnFloor()"
+	DiveRoll --> Walk : "Timer <= 0 & IsOnFloor()"
+	DiveRoll --> Idle : "Timer <= 0 & IsOnFloor()"
 
-    Jump --> Air : "Velocity.Y < 0"
-    Jump --> Dive : "ConsumeDashBuffer()"
-    Jump --> PoleClimb : "PoleCheck + MoveForward"
-    Jump --> WallRun : "PostMoveUpdate: Right/LeftWall"
-    Jump --> Walk : "PostMoveUpdate: landed"
-    Jump --> Idle : "PostMoveUpdate: landed"
+	Jump --> Air : "Velocity.Y < 0"
+	Jump --> Dive : "ConsumeDashBuffer()"
+	Jump --> PoleClimb : "PoleCheck + MoveForward"
+	Jump --> WallRun : "PostMoveUpdate: Right/LeftWall"
+	Jump --> Walk : "PostMoveUpdate: landed"
+	Jump --> Idle : "PostMoveUpdate: landed"
 
-    Air --> Jump : "CoyoteTime <= 0.15s & JumpBuffer"
-    Air --> Dive : "ConsumeDashBuffer()"
-    Air --> PoleClimb : "PoleCheck + MoveForward"
-    Air --> LedgeGrab : "Velocity.Y < 0 & LedgeSensors"
-    Air --> WallRun : "RightWall / LeftWall ray hit"
-    Air --> Walk : "PostMoveUpdate: IsOnFloor()"
-    Air --> Idle : "PostMoveUpdate: IsOnFloor()"
+	Air --> Jump : "CoyoteTime <= 0.15s & JumpBuffer"
+	Air --> Dive : "ConsumeDashBuffer()"
+	Air --> PoleClimb : "PoleCheck + MoveForward"
+	Air --> LedgeGrab : "Velocity.Y < 0 & LedgeSensors"
+	Air --> WallRun : "RightWall / LeftWall ray hit"
+	Air --> Walk : "PostMoveUpdate: IsOnFloor()"
+	Air --> Idle : "PostMoveUpdate: IsOnFloor()"
 
-    Dive --> LedgeGrab : "TryGrabLedge()"
-    Dive --> WallRun : "TryStartWallRun()"
-    Dive --> Air : "PostMoveUpdate: wall bonk"
-    Dive --> DiveRoll : "IsOnFloor() & Dash held/buffered"
-    Dive --> Walk : "IsOnFloor() (short dive or no roll)"
-    Dive --> Idle : "IsOnFloor() (short dive or no roll)"
+	Dive --> LedgeGrab : "TryGrabLedge()"
+	Dive --> WallRun : "TryStartWallRun()"
+	Dive --> Air : "PostMoveUpdate: wall bonk"
+	Dive --> DiveRoll : "IsOnFloor() & Dash held/buffered"
+	Dive --> Walk : "IsOnFloor() (short dive or no roll)"
+	Dive --> Idle : "IsOnFloor() (short dive or no roll)"
 
-    WallRun --> Air : "Wall lost / Ceiling / WallJump"
-    WallRun --> Dive : "ConsumeDashBuffer() (WallDive)"
-    WallRun --> Walk : "PostMoveUpdate: IsOnFloor()"
-    WallRun --> Idle : "PostMoveUpdate: IsOnFloor()"
+	WallRun --> Air : "Wall lost / Ceiling / WallJump"
+	WallRun --> Dive : "ConsumeDashBuffer() (WallDive)"
+	WallRun --> Walk : "PostMoveUpdate: IsOnFloor()"
+	WallRun --> Idle : "PostMoveUpdate: IsOnFloor()"
 
-    PoleClimb --> Air : "Jump off / Top-out / Drop"
-    PoleClimb --> Walk : "PostMoveUpdate: IsOnFloor() & MoveBack"
-    PoleClimb --> Idle : "PostMoveUpdate: IsOnFloor() & MoveBack"
+	PoleClimb --> Air : "Jump off / Top-out / Drop"
+	PoleClimb --> Walk : "PostMoveUpdate: IsOnFloor() & MoveBack"
+	PoleClimb --> Idle : "PostMoveUpdate: IsOnFloor() & MoveBack"
 
-    LedgeGrab --> Air : "Climb up (W) / Drop (S) / Jump back (Space)"
+	LedgeGrab --> Air : "Climb up (W) / Drop (S) / Jump back (Space)"
 ```
 
 ### ActionFSM State Graph
 
 ```mermaid
 stateDiagram-v2
-    [*] --> ActionIdle
-    ActionIdle --> Attack : "ConsumeAttackBuffer() & CardScene != null"
-    Attack --> Attack : "Timer <= 0 & _queuedFollowup (RestartActionState)"
-    Attack --> ActionIdle : "Timer <= 0 & no followup (or CardScene missing)"
+	[*] --> ActionIdle
+	ActionIdle --> Attack : "ConsumeAttackBuffer() & CardScene != null"
+	Attack --> Attack : "Timer <= 0 & _queuedFollowup (RestartActionState)"
+	Attack --> ActionIdle : "Timer <= 0 & no followup (or CardScene missing)"
 ```
 
 ---
