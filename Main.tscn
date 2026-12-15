@@ -12,7 +12,8 @@ size = Vector3(20, 1, 20)
 size = Vector3(20, 1, 20)
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_glv2v"]
-albedo_color = Color(0.48235294, 0.7019608, 0.4117647, 1)
+albedo_color = Color(0.52, 0.54, 0.56, 1)
+roughness = 0.88
 
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_uu6xs"]
 height = 9.997437
@@ -25,6 +26,65 @@ bottom_radius = 0.3
 [sub_resource type="BoxShape3D" id="BoxShape3D_r0du0"]
 
 [sub_resource type="BoxMesh" id="BoxMesh_cm0pq"]
+
+[sub_resource type="StandardMaterial3D" id="Mat_wall"]
+albedo_color = Color(0.16, 0.52, 0.72, 1)
+roughness = 0.75
+
+[sub_resource type="StandardMaterial3D" id="Mat_climb"]
+albedo_color = Color(0.92, 0.45, 0.12, 1)
+roughness = 0.45
+
+[sub_resource type="StandardMaterial3D" id="Mat_block"]
+albedo_color = Color(0.3, 0.33, 0.38, 1)
+roughness = 0.85
+
+[sub_resource type="StandardMaterial3D" id="Mat_lip"]
+albedo_color = Color(0.95, 0.78, 0.18, 1)
+roughness = 0.5
+
+[sub_resource type="ProceduralSkyMaterial" id="Sky_material"]
+sky_top_color = Color(0.24, 0.45, 0.78, 1)
+sky_horizon_color = Color(0.68, 0.78, 0.88, 1)
+ground_bottom_color = Color(0.18, 0.2, 0.23, 1)
+ground_horizon_color = Color(0.55, 0.6, 0.65, 1)
+
+[sub_resource type="Sky" id="Sky_main"]
+sky_material = SubResource("Sky_material")
+
+[sub_resource type="Environment" id="Environment_main"]
+background_mode = 2
+sky = SubResource("Sky_main")
+ambient_light_source = 3
+ambient_light_energy = 0.8
+tonemap_mode = 2
+
+[sub_resource type="BoxShape3D" id="Shape_LedgeBlock"]
+size = Vector3(6, 5.8, 9)
+
+[sub_resource type="BoxMesh" id="Mesh_LedgeBlock"]
+size = Vector3(6, 5.8, 9)
+
+[sub_resource type="BoxMesh" id="Mesh_LedgeBlock_lip"]
+size = Vector3(6.06, 0.3, 9.06)
+
+[sub_resource type="BoxShape3D" id="Shape_PoleDeck"]
+size = Vector3(6, 1, 6)
+
+[sub_resource type="BoxMesh" id="Mesh_PoleDeck"]
+size = Vector3(6, 1, 6)
+
+[sub_resource type="BoxShape3D" id="Shape_WallRunWall"]
+size = Vector3(1, 12, 26)
+
+[sub_resource type="BoxMesh" id="Mesh_WallRunWall"]
+size = Vector3(1, 12, 26)
+
+[sub_resource type="BoxShape3D" id="Shape_FinishPlatform"]
+size = Vector3(18, 1, 36)
+
+[sub_resource type="BoxMesh" id="Mesh_FinishPlatform"]
+size = Vector3(18, 1, 36)
 
 [node name="World" type="Node3D" unique_id=627959179]
 
@@ -47,7 +107,7 @@ shape = SubResource("BoxShape3D_uu6xs")
 [node name="MeshInstance3D" type="MeshInstance3D" parent="Floor2" unique_id=855861831]
 transform = Transform3D(0.99999994, 0, 0, 0, 1, 0, 0, 0, 0.99999994, 0, 0, 0)
 mesh = SubResource("BoxMesh_r0du0")
-surface_material_override/0 = SubResource("StandardMaterial3D_glv2v")
+surface_material_override/0 = SubResource("Mat_wall")
 
 [node name="Floor4" type="StaticBody3D" parent="." unique_id=189306135]
 transform = Transform3D(-4.371139e-08, 1, -4.371139e-08, 0, -4.371139e-08, -1, -1, -4.371139e-08, 1.9106855e-15, -10.681017, 0, -43.08265)
@@ -58,7 +118,7 @@ shape = SubResource("BoxShape3D_uu6xs")
 [node name="MeshInstance3D" type="MeshInstance3D" parent="Floor4" unique_id=1099912967]
 transform = Transform3D(0.99999994, 0, 0, 0, 1, 0, 0, 0, 0.99999994, 0, 0, 0)
 mesh = SubResource("BoxMesh_r0du0")
-surface_material_override/0 = SubResource("StandardMaterial3D_glv2v")
+surface_material_override/0 = SubResource("Mat_wall")
 
 [node name="Floor3" type="StaticBody3D" parent="." unique_id=610554802]
 transform = Transform3D(-4.371139e-08, 0, 1, 0, 1, 0, -1, 0, -4.371139e-08, 0, 0, -27.611385)
@@ -106,6 +166,7 @@ shape = SubResource("CylinderShape3D_uu6xs")
 [node name="MeshInstance3D" type="MeshInstance3D" parent="Pole" unique_id=972153335]
 transform = Transform3D(1, 0, 0, 0, 5, 0, 0, 0, 1, 0, 4.0113626, 0)
 mesh = SubResource("CylinderMesh_r0du0")
+surface_material_override/0 = SubResource("Mat_climb")
 
 [node name="StaticBody3D" type="StaticBody3D" parent="." unique_id=433633547]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.004589, 3.8754969, 0)
@@ -115,9 +176,85 @@ shape = SubResource("BoxShape3D_r0du0")
 
 [node name="MeshInstance3D" type="MeshInstance3D" parent="StaticBody3D" unique_id=1273737900]
 mesh = SubResource("BoxMesh_cm0pq")
+surface_material_override/0 = SubResource("Mat_block")
 
 [node name="Projectiles" type="Node3D" parent="." unique_id=1900000001]
 script = ExtResource("3_proj")
 
 [node name="GameplayHud" type="CanvasLayer" parent="." unique_id=1900000002]
 script = ExtResource("4_hud")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1900000101]
+environment = SubResource("Environment_main")
+
+[node name="LedgeBlock" type="StaticBody3D" parent="." unique_id=1900000102]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 3.4, -32.5)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="LedgeBlock" unique_id=1900000103]
+shape = SubResource("Shape_LedgeBlock")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="LedgeBlock" unique_id=1900000104]
+mesh = SubResource("Mesh_LedgeBlock")
+surface_material_override/0 = SubResource("Mat_block")
+
+[node name="Lip" type="MeshInstance3D" parent="LedgeBlock" unique_id=1900000105]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.75, 0)
+mesh = SubResource("Mesh_LedgeBlock_lip")
+surface_material_override/0 = SubResource("Mat_lip")
+
+[node name="PoleDeck" type="StaticBody3D" parent="." unique_id=1900000106]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.5, 10, -6)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="PoleDeck" unique_id=1900000107]
+shape = SubResource("Shape_PoleDeck")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="PoleDeck" unique_id=1900000108]
+mesh = SubResource("Mesh_PoleDeck")
+surface_material_override/0 = SubResource("StandardMaterial3D_glv2v")
+
+[node name="WallRunWall" type="StaticBody3D" parent="." unique_id=1900000109]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 6.5, -75)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="WallRunWall" unique_id=1900000110]
+shape = SubResource("Shape_WallRunWall")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="WallRunWall" unique_id=1900000111]
+mesh = SubResource("Mesh_WallRunWall")
+surface_material_override/0 = SubResource("Mat_wall")
+
+[node name="FinishPlatform" type="StaticBody3D" parent="." unique_id=1900000112]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 6.0, -105.24)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="FinishPlatform" unique_id=1900000113]
+shape = SubResource("Shape_FinishPlatform")
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="FinishPlatform" unique_id=1900000114]
+mesh = SubResource("Mesh_FinishPlatform")
+surface_material_override/0 = SubResource("StandardMaterial3D_glv2v")
+
+[node name="TargetMask" parent="." unique_id=1900000115 instance=ExtResource("2_uu6xs")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 8.5, -116)
+
+[node name="SignPole" type="Label3D" parent="." unique_id=1900000116]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.2, -4.2)
+pixel_size = 0.01
+billboard = 2
+text = "POLE\nJump at it holding forward"
+font_size = 64
+outline_size = 16
+
+[node name="SignLedge" type="Label3D" parent="." unique_id=1900000117]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6, 7.6, -28)
+pixel_size = 0.01
+billboard = 2
+text = "LEDGE GRAB\nJump, catch the gold edge, push forward"
+font_size = 64
+outline_size = 16
+
+[node name="SignWallRun" type="Label3D" parent="." unique_id=1900000118]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 4.5, -62)
+pixel_size = 0.01
+billboard = 2
+text = "WALL RUN\nJump along the blue wall"
+font_size = 64
+outline_size = 16

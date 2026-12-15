@@ -23,4 +23,18 @@ public static class InputActions
     public static readonly StringName WheelUp = "wheel_up";
     public static readonly StringName WheelDown = "wheel_down";
     public static readonly StringName UiCancel = "ui_cancel";
+
+    /// <summary>
+    /// Radial stick shaping: nothing inside <paramref name="inner"/>, full deflection from <paramref name="outer"/>
+    /// (worn sticks never reach 1.0), and a response curve in between. Keyboard input (length 1) passes through unchanged.
+    /// Expects the raw vector from Input.GetVector(..., deadzone: 0).
+    /// </summary>
+    public static Vector2 ShapeStick(Vector2 raw, float inner, float outer, float exponent = 1f)
+    {
+        float length = raw.Length();
+        if (length <= inner) return Vector2.Zero;
+
+        float t = Mathf.Clamp((length - inner) / Mathf.Max(outer - inner, 0.001f), 0f, 1f);
+        return raw / length * Mathf.Pow(t, exponent);
+    }
 }

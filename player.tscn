@@ -15,6 +15,7 @@
 [ext_resource type="Script" uid="uid://bgo3vshoyb50l" path="res://Scripts/States/JumpState.cs" id="12_ivps1"]
 [ext_resource type="Script" uid="uid://dd1ejxnoh6vv3" path="res://Scripts/States/ActionIdleState.cs" id="12_urp6f"]
 [ext_resource type="Script" uid="uid://c4rgc5472chur" path="res://Scripts/States/LedgeGrabState.cs" id="13_u1c27"]
+[ext_resource type="Script" uid="uid://chl4nqyaijfbq" path="res://Scripts/PlayerHaptics.cs" id="14_haptc"]
 [ext_resource type="AnimationLibrary" uid="uid://biy8pfd4yul3" path="res://ANIM.res" id="16_op7ga"]
 [ext_resource type="PackedScene" uid="uid://bu2cjlpmwewqp" path="res://mannequin_f_2.res" id="16_u1c27"]
 [ext_resource type="AnimationLibrary" uid="uid://c0v2lmx6kmfvb" path="res://UAL1_Standard.glb" id="17_q13i1"]
@@ -240,6 +241,9 @@ script = ExtResource("12_urp6f")
 
 [node name="Attack" type="Node" parent="ActionFSM" unique_id=1747207951]
 script = ExtResource("10_n7ghd")
+
+[node name="Haptics" type="Node" parent="."]
+script = ExtResource("14_haptc")
 
 [node name="WallChecks" type="Node3D" parent="." unique_id=30136146]
 

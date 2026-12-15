@@ -9,6 +9,8 @@ public abstract partial class BaseState : Node
     protected const float CharacterRotationSpeed = 10.0f;
     protected const float DirectionThreshold = 0.001f;
     protected const float MaxWallNormalY = 0.3f;
+    // Above the stick deadzone so strafing past a pole with slight forward drift does not grab it.
+    private const float PoleGrabStickThreshold = 0.35f;
 
     protected PlayerController Player { get; private set; }
 
@@ -137,7 +139,7 @@ public abstract partial class BaseState : Node
             return false;
 
         poleCheck.ForceShapecastUpdate();
-        if (poleCheck.IsColliding() && Input.IsActionPressed(InputActions.MoveForward))
+        if (poleCheck.IsColliding() && Player.GetMoveInput().Y < -PoleGrabStickThreshold)
         {
             Player.DebugLog("[Base] Climb pole");
             Player.ChangeMoveState(Player.StatePoleClimb);

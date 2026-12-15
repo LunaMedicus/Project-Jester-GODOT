@@ -30,6 +30,7 @@ public partial class FloatingMask : CharacterBody3D, IDamageable
 
     private Node3D _playerTarget;
     private bool _isDead;
+    public bool IsDead => _isDead;
 
     public override void _Ready()
     {

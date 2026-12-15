@@ -9,6 +9,8 @@ public partial class LedgeGrabState : BaseState
     private const float ClimbUpForce = 1.5f;
     private const float MinClimbUpSpeed = 8.0f;
     private const float LedgeExitCooldown = 0.25f;
+    // Half tilt, so stick drift or snap-back cannot climb or drop by accident.
+    private const float StickThreshold = 0.5f;
 
     private bool _enteredSuccessfully;
 
@@ -50,7 +52,8 @@ public partial class LedgeGrabState : BaseState
         Player.Velocity = Vector3.Zero;
 
         // 1. Climb Up (-Z is forward onto the ledge)
-        if (Input.IsActionPressed(InputActions.MoveForward))
+        float stickY = Player.GetMoveInput().Y;
+        if (stickY < -StickThreshold)
         {
             Player.ConsumeJumpBuffer();
             Vector3 climbDir = -Player.GlobalTransform.Basis.Z + (Vector3.Up * ClimbUpForce);
@@ -60,7 +63,7 @@ public partial class LedgeGrabState : BaseState
         }
 
         // 2. Drop Down
-        if (Input.IsActionPressed(InputActions.MoveBack))
+        if (stickY > StickThreshold)
         {
             Player.ConsumeJumpBuffer();
             Player.ChangeMoveState(Player.StateAir);

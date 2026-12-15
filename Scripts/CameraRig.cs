@@ -19,7 +19,13 @@ public partial class CameraRig : Node3D
 
     #region Settings
     [Export] public float MouseSensitivity = 0.003f;
-    [Export] public float ControllerSensitivity = 3.0f;
+    [Export] public float ControllerYawSpeed = 240.0f;
+    [Export] public float ControllerPitchSpeed = 145.0f;
+    [Export(PropertyHint.Range, "0,0.5,0.01")] public float LookStickInnerDeadzone = 0.12f;
+    [Export(PropertyHint.Range, "0.5,1,0.01")] public float LookStickOuterDeadzone = 0.95f;
+    /// <summary>Above 1 gives fine aim near the centre and full turn speed at the rim.</summary>
+    [Export(PropertyHint.Range, "1,4,0.1")] public float LookStickCurve = 2.2f;
+    [Export] public bool InvertControllerY;
     [Export] public float TiltSpeed = 5.0f;
 
     /// <summary>Camera roll angle in degrees when wall running.</summary>
@@ -114,16 +120,26 @@ public partial class CameraRig : Node3D
     {
         float dt = (float)delta;
 
-        Vector2 camInput = Input.GetVector(
-            InputActions.CameraLeft,
-            InputActions.CameraRight,
-            InputActions.CameraUp,
-            InputActions.CameraDown
+        Vector2 camInput = InputActions.ShapeStick(
+            Input.GetVector(
+                InputActions.CameraLeft,
+                InputActions.CameraRight,
+                InputActions.CameraUp,
+                InputActions.CameraDown,
+                0f
+            ),
+            LookStickInnerDeadzone,
+            LookStickOuterDeadzone,
+            LookStickCurve
         );
 
         if (camInput != Vector2.Zero)
         {
-            RotateCamera(-camInput.X * ControllerSensitivity * dt, -camInput.Y * ControllerSensitivity * dt);
+            float pitchSign = InvertControllerY ? 1f : -1f;
+            RotateCamera(
+                -camInput.X * Mathf.DegToRad(ControllerYawSpeed) * dt,
+                pitchSign * camInput.Y * Mathf.DegToRad(ControllerPitchSpeed) * dt
+            );
         }
 
         if (GameplayCamera != null)

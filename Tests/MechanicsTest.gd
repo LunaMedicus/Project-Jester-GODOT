@@ -35,6 +35,7 @@ func _run_all(world: Node) -> void:
 	var projectiles := world.get_node("Projectiles")
 
 	_test_input_separation()
+	_test_gamepad_bindings(player)
 	_test_sensor_masks(player)
 	_test_coyote_and_buffers(player)
 	await _test_animation_crossfade_and_oneshot(player, anim_tree, playback)
@@ -47,6 +48,7 @@ func _run_all(world: Node) -> void:
 	await _test_ledge_grab_and_slide_hop(world, player)
 	_test_camera_clamps(cam_rig)
 	await _test_attack_clearance_hand_switch_and_in_flight_hit(world, player, cam_rig, projectiles, mask)
+	await _test_haptics(player)
 
 	if _failures.is_empty():
 		print("ALL_MECHANICS_TESTS_PASSED")
@@ -997,3 +999,101 @@ func _test_attack_clearance_hand_switch_and_in_flight_hit(world: Node, player: C
 	mask.TakeDamage(25.0)
 	mask.Died.disconnect(died_cb)
 	_assert(died_count[0] == 1 and mask.CurrentHealth == 0.0, "FloatingMask Died signal/clamp failed")
+
+
+func _test_gamepad_bindings(player: Node) -> void:
+	# Every gameplay verb must stay reachable on a pad
+	for action in [&"jump", &"dash", &"attack", &"reset", &"wheel_up", &"wheel_down", &"move_forward", &"camera_left"]:
+		var has_pad := false
+		for ev in InputMap.action_get_events(action):
+			if ev is InputEventJoypadButton or ev is InputEventJoypadMotion:
+				has_pad = true
+		_assert(has_pad, "Action %s must have a gamepad binding" % action)
+
+	# Pad B is Dash; it must not also be ui_cancel, which releases the mouse
+	for ev in InputMap.action_get_events(&"ui_cancel"):
+		_assert(not (ev is InputEventJoypadButton and ev.button_index == JOY_BUTTON_B), "ui_cancel must not share pad B with Dash")
+
+	# One analog trigger pull is one throw, however many motion steps it reports
+	var trigger := InputEventJoypadMotion.new()
+	trigger.axis = JOY_AXIS_TRIGGER_RIGHT
+	trigger.axis_value = 0.5
+	player._UnhandledInput(trigger)
+	_assert(player.ConsumeAttackBuffer() == true, "Trigger pull must buffer an attack")
+	trigger.axis_value = 1.0
+	player._UnhandledInput(trigger)
+	_assert(player.ConsumeAttackBuffer() == false, "Further trigger travel must not buffer a second attack")
+	trigger.axis_value = 0.0
+	player._UnhandledInput(trigger)
+	trigger.axis_value = 1.0
+	player._UnhandledInput(trigger)
+	_assert(player.ConsumeAttackBuffer() == true, "Trigger must re-arm after release")
+	trigger.axis_value = 0.0
+	player._UnhandledInput(trigger)
+
+
+func _test_haptics(player: CharacterBody3D) -> void:
+	var haptics := player.get_node("Haptics")
+	var pad := 5
+
+	# Settle on the floor so no landing pulse leaks into the mix assertions
+	player.ChangeMoveState(player.StateIdle)
+	player.velocity = Vector3.ZERO
+	player.global_position = Vector3(0.0, 1.5, 0.0)
+	for _i in range(20):
+		await physics_frame
+	_assert(haptics.LastWeak == 0.0 and haptics.LastStrong == 0.0, "Haptics must be silent while standing still")
+
+	# 1. Overlapping pulses mix by per-motor max (never a sum), then expire on their own
+	haptics.Pulse(0.25, 0.75, 0.1)
+	haptics.Pulse(0.5, 0.125, 0.1)
+	await physics_frame
+	_assert(is_equal_approx(haptics.LastWeak, 0.5) and is_equal_approx(haptics.LastStrong, 0.75), "Overlapping pulses must mix by per-motor max (weak=%.3f strong=%.3f)" % [haptics.LastWeak, haptics.LastStrong])
+	for _i in range(12):
+		await physics_frame
+	_assert(haptics.LastWeak == 0.0 and haptics.LastStrong == 0.0, "Pulses must expire without an explicit stop")
+
+	# 2. Intensity scales output and 0 turns vibration off
+	haptics.Intensity = 0.5
+	haptics.Pulse(1.0, 1.0, 0.05)
+	await physics_frame
+	_assert(is_equal_approx(haptics.LastStrong, 0.5), "Intensity must scale vibration (strong=%.3f)" % haptics.LastStrong)
+	haptics.Intensity = 1.0
+	for _i in range(6):
+		await physics_frame
+
+	# 3. Only a pad that produced input is driven; keyboard input hands control back
+	var pad_ev := InputEventJoypadButton.new()
+	pad_ev.device = pad
+	pad_ev.button_index = JOY_BUTTON_A
+	pad_ev.pressed = true
+	haptics._Input(pad_ev)
+	haptics.Pulse(0.5, 0.75, 0.05)
+	await physics_frame
+	_assert(Input.get_joy_vibration_strength(pad).is_equal_approx(Vector2(0.5, 0.75)), "Pulse must reach the pad that last sent input (got %s)" % str(Input.get_joy_vibration_strength(pad)))
+	_assert(Input.get_joy_vibration_duration(pad) > 0.0, "Vibration must be sent as an expiring lease, never duration 0")
+	var key_ev := InputEventKey.new()
+	key_ev.keycode = KEY_W
+	key_ev.pressed = true
+	haptics._Input(key_ev)
+	Input.stop_joy_vibration(pad)
+	haptics.Pulse(1.0, 1.0, 0.05)
+	await physics_frame
+	_assert(Input.get_joy_vibration_strength(pad) == Vector2.ZERO, "Keyboard players must not get vibration on an idle pad")
+	for _i in range(6):
+		await physics_frame
+
+	# 4. Landing strength scales with impact speed: a long fall is heavier than a short hop
+	var landing_strong: Array[float] = []
+	for drop_height: float in [2.0, 14.0]:
+		player.ChangeMoveState(player.StateAir)
+		player.velocity = Vector3.ZERO
+		player.global_position = Vector3(0.0, 1.0 + drop_height, 0.0)
+		var peak := 0.0
+		for _i in range(140):
+			await physics_frame
+			peak = maxf(peak, haptics.LastStrong)
+			if player.is_on_floor() and peak > 0.0:
+				break
+		landing_strong.append(peak)
+	_assert(landing_strong[0] > 0.0 and landing_strong[1] > landing_strong[0], "Landing vibration must scale with fall speed (short=%.3f long=%.3f)" % [landing_strong[0], landing_strong[1]])

@@ -149,6 +149,7 @@ public partial class WallRunState : BaseState
 
         Player.Velocity = jumpVelocity;
         ClampHorizontalSpeed();
+        PlayerHaptics.Play(PlayerHaptics.WallJump);
         Player.ChangeMoveState(Player.StateAir);
     }
 

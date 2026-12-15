@@ -97,6 +97,7 @@ public partial class DiveState : BaseState
             if (Mathf.Abs(collision.GetNormal().Y) < MaxBonkSurfaceNormalY)
             {
                 Player.DebugLog("[Dive] Bonk");
+                PlayerHaptics.Play(PlayerHaptics.DiveBonk);
                 Player.Velocity = new Vector3(
                     Player.Velocity.X * BonkVelocityMultiplier,
                     0f,

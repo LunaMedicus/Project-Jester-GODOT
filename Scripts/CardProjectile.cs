@@ -72,6 +72,7 @@ public partial class CardProjectile : RigidBody3D
         if (body is IDamageable damageable)
         {
             damageable.TakeDamage(Damage);
+            PlayerHaptics.Play(damageable.IsDead ? PlayerHaptics.EnemyKill : PlayerHaptics.CardHit);
         }
 
         ConsumeAndFree();

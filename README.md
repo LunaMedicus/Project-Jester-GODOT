@@ -11,11 +11,13 @@ A 3D third-person movement-parkour and projectile-combat prototype built on **Go
 3. [Player Controller & Dual FSM Lifecycle](#player-controller--dual-fsm-lifecycle)
 4. [Movement & Parkour Mechanics](#movement--parkour-mechanics)
 5. [Camera System](#camera-system)
-6. [Combat, Projectiles, & Enemies](#combat-projectiles--enemies)
-7. [Animation Architecture](#animation-architecture)
-8. [Physics Layers, Masks, & Sensors](#physics-layers-masks--sensors)
-9. [Scene & Repository Structure](#scene--repository-structure)
-10. [Building & Running the Test Suite](#building--running-the-test-suite)
+6. [Test Course](#test-course)
+7. [Gamepad Vibration](#gamepad-vibration)
+8. [Combat, Projectiles, & Enemies](#combat-projectiles--enemies)
+9. [Animation Architecture](#animation-architecture)
+10. [Physics Layers, Masks, & Sensors](#physics-layers-masks--sensors)
+11. [Scene & Repository Structure](#scene--repository-structure)
+12. [Building & Running the Test Suite](#building--running-the-test-suite)
 
 ---
 
@@ -53,12 +55,14 @@ Bindings are configured in `project.godot` and referenced in C# via `InputAction
 | :--- | :--- | :--- | :--- |
 | `MoveForward` / `MoveBack` / `MoveLeft` / `MoveRight` | `W` `S` `A` `D` or Arrow Keys | Left Stick (`axis 0 / 1`) | Camera-relative XZ input; analog magnitude scales walk/run speed |
 | `Walk` | `Shift` | — | Hold for slow walk (`4.0`) vs default run (`10.0`) |
-| `Jump` | `Space` | Button `0` | Buffered (`0.12s`); release early for variable jump height |
-| `Dash` | `Q` | Button `1` | Buffered (`0.12s`); Dash on ground, Slide-hop during Dash, Dive in air |
-| `Attack` | `E` or `Right Mouse` | Button `2` | Buffered (`0.12s`); throws `CardProjectile` from `ActionFSM` |
-| `Reset` | `R` | — | Calls `GetTree().ReloadCurrentScene()` |
-| `CameraLeft` / `Right` / `Up` / `Down` | Mouse Motion (when captured) | Right Stick (`axis 2 / 3`) | Left-click recaptures mouse; `ui_cancel` (`Esc`) releases mouse |
-| `WheelUp` / `WheelDown` | Mouse Wheel Up / Down | — | Adjusts `SpringArm3D.SpringLength` between `1.5m` and `8.0m` |
+| `Jump` | `Space` | `LB` or `A` (buttons `9`, `0`) | Buffered (`0.12s`); release early for variable jump height |
+| `Dash` | `Q` | `RB` or `B` (buttons `10`, `1`) | Buffered (`0.12s`); Dash on ground, Slide-hop during Dash, Dive in air |
+| `Attack` | `E` or `Right Mouse` | `RT` or `X` (axis `5`, button `2`) | Buffered (`0.12s`); throws `CardProjectile` from `ActionFSM` |
+| `Reset` | `R` | `View` / `Back` (button `4`) | Calls `GetTree().ReloadCurrentScene()` |
+| `CameraLeft` / `Right` / `Up` / `Down` | Mouse Motion (when captured) | Right Stick (`axis 2 / 3`) | Left-click recaptures mouse; `ui_cancel` (`Esc`, pad `Start`) releases mouse |
+| `WheelUp` / `WheelDown` | Mouse Wheel Up / Down | D-pad Up / Down | Adjusts `SpringArm3D.SpringLength` between `1.5m` and `8.0m` |
+
+The core verbs sit on the shoulders so the right thumb never leaves the camera stick; the face buttons are duplicates. `ui_cancel` is overridden in `project.godot` because Godot's built-in one includes pad `B`, which is also `Dash`. Both sticks are read raw and shaped by `InputActions.ShapeStick` (radial inner and outer deadzone; the camera stick adds a response curve); keyboard input passes through unchanged.
 
 All action presses for `Jump`, `Dash`, and `Attack` are captured in `PlayerController._UnhandledInput` into `0.12s` (`InputBufferDuration`) timers and consumed via `ConsumeJumpBuffer()`, `ConsumeDashBuffer()`, and `ConsumeAttackBuffer()`.
 
@@ -197,8 +201,36 @@ All horizontal character facing follows **Godot's `-Z` forward convention** (`At
 Managed by `Scripts/CameraRig.cs` attached to `Player/CamOrigin` (`TopLevel = true`):
 
 - **Unrolled `MovementBasis`**: Rotation around `Y` (yaw, wrapped `[-π, π]`) and `X` (pitch, clamped `[-85°, 45°]`) lives on `SpringArm3D` (`Z = 0`), while wall-run camera roll (`CurrentTilt -> TargetTilt`) is applied only on the child `Camera3D`. Player movement reads `CameraRig.MovementBasis` so camera roll never skews movement vectors.
-- **Orbit & Zoom**: Supports mouse motion when captured, right-stick camera rotation (`ControllerSensitivity = 3.0`), and scroll-wheel zoom (`SpringLength` clamped `1.5m–8.0m`, `margin = 0.5m` camera collision avoidance).
+- **Orbit & Zoom**: Supports mouse motion when captured, right-stick camera rotation (`ControllerYawSpeed = 240°/s`, `ControllerPitchSpeed = 145°/s`, `LookStickCurve = 2.2`, optional `InvertControllerY`), and scroll-wheel zoom (`SpringLength` clamped `1.5m–8.0m`, `margin = 0.5m` camera collision avoidance).
 - **Synced Following**: Followed via `PlayerController` calling `SyncToTarget()` directly after `MoveAndSlide()`.
+
+---
+
+## Test Course
+
+`Main.tscn` is both the playable test course and the fixture `Tests/MechanicsTest.gd` loads, so existing nodes keep their names and transforms and new geometry stays out of the positions the tests teleport to. Surfaces are colour-coded: grey floors, blue wall-run walls, orange climbables, a gold lip where a ledge can be grabbed.
+
+| Station | Node(s) | What it is sized for |
+| :--- | :--- | :--- |
+| Pole climb | `Pole`, `PoleDeck` | The deck sits beside the pole top (the top-out pops `2.8m` above it) and doubles as a `10m` perch to dive from onto `Floor3` |
+| Ledge grab | `LedgeBlock` on `Floor3` | Top is `5.8m` above the slab: above the `5.08m` jump apex, inside the `5.25–6.5m` grab window. `9m` deep because the climb-up lands about `6.8m` in |
+| Wall-run | `WallRunWall`, `FinishPlatform` past `Floor5` | The platform top is `6m` above the slab and `18m` out, beyond a plain running jump; the wall-run carries you onto it |
+| Card range | `TargetMask` on `FinishPlatform` | Outside `AggroRange` from `Floor5`, so it stays put as a long-range target until you cross |
+
+The gaps between the three original slabs (`7.6m`, `11.6m`) are shorter than a running jump (`20m`), so `Floor2` and `Floor4` remain optional wall-run practice.
+
+---
+
+## Gamepad Vibration
+
+`Scripts/PlayerHaptics.cs` (node `Player/Haptics`) owns all vibration:
+
+- **One-shot pulses** for jump, dash, dive, dive bonk, dive roll, wall-run latch, wall-jump, ledge and pole grab, card throw, card hit, enemy kill, landings (scaled by impact speed, silent below `2.5 m/s`, heavy above `11.5 m/s`) and the void fall. Most are driven by the existing `MoveStateChanged` and `CardThrown` signals; the rest call `PlayerHaptics.Play(...)`.
+- **A continuous level** for wall-running and pole climbing, recomputed from the live state and speed every physics tick.
+- **Mixing** takes the per-motor maximum, never a sum (Godot silently drops magnitudes above `1.0`).
+- **Leases**: every send lasts `0.15s` and is renewed while needed, so a scene reload, pause, or crash cannot leave the pad vibrating.
+- **Device**: only the pad that last produced input is driven; a key or mouse press hands control back, so keyboard players never feel an idle pad.
+- **`Intensity`** (`0..1` export, `0` = off) scales everything.
 
 ---
 
@@ -252,7 +284,7 @@ Defined in `project.godot`:
 
 | Layer | Bit Value | Name | Assigned To |
 | :--- | :---: | :--- | :--- |
-| **Layer 1** | `1` | `World` | `Main.tscn` floors (`Floor`, `Floor2`–`Floor5`) and obstacle `StaticBody3D` |
+| **Layer 1** | `1` | `World` | `Main.tscn` floors (`Floor`, `Floor2`–`Floor5`), obstacle `StaticBody3D`, `LedgeBlock`, `PoleDeck`, `WallRunWall`, `FinishPlatform` |
 | **Layer 2** | `2` | `Player` | `Player` (`collision_layer = 2`, `collision_mask = 5` → World + Enemies) |
 | **Layer 3** | `4` | `Enemies` | `FloatingMask` (`collision_layer = 4`, `collision_mask = 3` → World + Player) |
 | **Layer 4** | `8` | `Climbable` | `Main.tscn/Pole` (`collision_layer = 8`) |
@@ -273,7 +305,7 @@ Defined in `project.godot`:
 Project-Jester-GODOT/
 ├── project.godot                        # Engine settings, input map, Jolt physics, physics layer names
 ├── Jest_Proj.csproj / Jest_Proj.sln     # Godot.NET.Sdk 4.8.0 (net10.0) C# project
-├── Main.tscn                            # Test arena: Floors, Pole, obstacle block, Player, FloatingMasks, Projectiles, GameplayHud
+├── Main.tscn                            # Test course: Floors, Pole, stations (see Test Course), Player, FloatingMasks, Projectiles, GameplayHud
 ├── player.tscn                          # Player CharacterBody3D, AnimationTree, CameraRig, MoveFSM, ActionFSM, sensors, Mannequin_F2 rig
 ├── Card.tscn                            # Thrown CardProjectile RigidBody3D + Hitbox Area3D
 ├── FloatingMask.tscn                    # FloatingMask CharacterBody3D + MeshInstance3D visuals + SphereShape3D collider

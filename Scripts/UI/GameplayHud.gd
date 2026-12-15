@@ -75,4 +75,4 @@ func _on_card_thrown() -> void:
 
 
 func _format_status() -> String:
-	return "Move: %s  |  Action: %s\nWASD Move | Shift Walk | Space Jump | Q Dash/Dive | E/RMB Throw | R Reset" % [_current_move, _current_action]
+	return "Move: %s  |  Action: %s\nWASD Move | Shift Walk | Space Jump | Q Dash/Dive | E/RMB Throw | R Reset\nPad: LS Move | RS Look | LB/A Jump | RB/B Dash/Dive | RT/X Throw | D-pad Zoom | View Reset" % [_current_move, _current_action]

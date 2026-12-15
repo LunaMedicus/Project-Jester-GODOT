@@ -54,6 +54,8 @@ public partial class PlayerController : CharacterBody3D
     [Export] public float RunSpeed = 10.0f;
     [Export] public float WalkSpeed = 4.0f;
     [Export] public float VoidRespawnY = -30.0f;
+    [Export(PropertyHint.Range, "0,0.5,0.01")] public float MoveStickInnerDeadzone = 0.15f;
+    [Export(PropertyHint.Range, "0.5,1,0.01")] public float MoveStickOuterDeadzone = 0.92f;
     [Export] public float JumpVelocity = 10.0f;
     [Export] public float Gravity = 10.0f;
     [Export] public float MaxSpeed = 35.0f;
@@ -115,6 +117,7 @@ public partial class PlayerController : CharacterBody3D
     private float _jumpBufferTimer;
     private float _dashBufferTimer;
     private float _attackBufferTimer;
+    private bool _attackTriggerHeld;
 
     public CollisionShape3D BodyCollider { get; private set; }
     public ShapeCast3D PoleCheck { get; private set; }
@@ -256,6 +259,16 @@ public partial class PlayerController : CharacterBody3D
         {
             _dashBufferTimer = InputBufferDuration;
         }
+        else if (@event is InputEventJoypadMotion && @event.IsAction(InputActions.Attack))
+        {
+            // An analog trigger reports "pressed" on every motion step past the deadzone; buffer only the first.
+            bool held = @event.IsActionPressed(InputActions.Attack);
+            if (held && !_attackTriggerHeld)
+            {
+                _attackBufferTimer = InputBufferDuration;
+            }
+            _attackTriggerHeld = held;
+        }
         else if (@event.IsActionPressed(InputActions.Attack))
         {
             _attackBufferTimer = InputBufferDuration;
@@ -279,6 +292,7 @@ public partial class PlayerController : CharacterBody3D
 
         if (GlobalPosition.Y < VoidRespawnY)
         {
+            PlayerHaptics.PlayNow(PlayerHaptics.VoidFall);
             GetTree().ReloadCurrentScene();
             return;
         }
@@ -322,12 +336,14 @@ public partial class PlayerController : CharacterBody3D
 
     public Vector2 GetMoveInput()
     {
-        return Input.GetVector(
+        Vector2 raw = Input.GetVector(
             InputActions.MoveLeft,
             InputActions.MoveRight,
             InputActions.MoveForward,
-            InputActions.MoveBack
+            InputActions.MoveBack,
+            0f
         );
+        return InputActions.ShapeStick(raw, MoveStickInnerDeadzone, MoveStickOuterDeadzone);
     }
 
     public void ChangeMoveState(BaseState newState)
